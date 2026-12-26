@@ -135,7 +135,7 @@ func serve(ctx context.Context, _ []string) error {
 			return err
 		}
 	}
-	panel, err := web.New(st, ca, version, cfg.Timezone)
+	panel, err := web.New(st, ca, version, cfg.Timezone, cfg.Names())
 	if err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ func switchAdd(ctx context.Context, args []string) error {
 		return err
 	}
 	defer pool.Close()
-	id, err := st.CreateSwitch(ctx, store.CLI, store.Switch{Name: args[0], Address: address, RequireMessageAuthenticator: requireMA, Enabled: true}, "")
+	id, err := st.CreateSwitch(ctx, store.CLI, store.Switch{Name: args[0], Address: address, RequireMessageAuthenticator: requireMA, Enabled: true, Platform: store.PlatformOther}, "")
 	if err != nil {
 		return err
 	}

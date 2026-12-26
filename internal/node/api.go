@@ -21,15 +21,17 @@ const agentAddr = "127.0.0.1:8081"
 
 // api отвечает на вопросы FreeRADIUS.
 type api struct {
-	engine atomic.Pointer[access.Engine]
-	alive  atomic.Bool // radiusd работает
-	record func(store.Event)
+	engine  atomic.Pointer[access.Engine]
+	alive   atomic.Bool // radiusd работает
+	record  func(store.Record)
+	decided func(access.Request, access.Decision, time.Time)
 }
 
 func (a *api) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /authorize", a.authorize)
 	mux.HandleFunc("POST /rejected", a.rejected)
+	mux.HandleFunc("POST /accounting", a.accounting)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		if !a.alive.Load() {
 			http.Error(w, "radiusd is not running", http.StatusServiceUnavailable)
@@ -54,7 +56,13 @@ func (a attrs) get(names ...string) string {
 	return ""
 }
 
-func parse(w http.ResponseWriter, r *http.Request) (access.Request, bool) {
+// number читает целое число, для отсутствующего и неверного возвращает ноль.
+func (a attrs) number(name string) int64 {
+	n, _ := strconv.ParseInt(a.get(name), 10, 64)
+	return n
+}
+
+func parse(w http.ResponseWriter, r *http.Request) (attrs, netip.Addr, bool) {
 	var at attrs
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	dec.UseNumber()
@@ -66,21 +74,36 @@ func parse(w http.ResponseWriter, r *http.Request) (access.Request, bool) {
 	if err != nil {
 		slog.Error("request from radiusd is malformed", "err", err)
 		http.Error(w, "bad request", http.StatusBadRequest)
-		return access.Request{}, false
+		return nil, sw, false
 	}
+	return at, sw.Unmap(), true
+}
+
+func parseAccess(w http.ResponseWriter, r *http.Request) (access.Request, bool) {
+	at, sw, ok := parse(w, r)
 	return access.Request{
-		Switch: sw.Unmap(), Port: at.get("NAS-Port-Id", "NAS-Port"),
+		Switch: sw, Port: at.get("NAS-Port-Id", "NAS-Port"),
 		UserName: at.get("User-Name"), CallingMAC: at.get("Calling-Station-Id"),
 		CertName: at.get("TLS-Client-Cert-Common-Name"), CertSerial: at.get("TLS-Client-Cert-Serial"),
-	}, true
+	}, ok
 }
 
 func (a *api) authorize(w http.ResponseWriter, r *http.Request) {
-	req, ok := parse(w, r)
+	req, ok := parseAccess(w, r)
 	if !ok {
 		return
 	}
-	d := a.engine.Load().Decide(req, time.Now())
+	now := time.Now()
+	var d access.Decision
+	for {
+		engine := a.engine.Load()
+		d = engine.Decide(req, now)
+		a.decided(req, d, now)
+		// Настройки могли смениться посреди проверки, тогда поиск изменившихся решений её не заметил.
+		if a.engine.Load() == engine {
+			break
+		}
+	}
 	a.save(req, d)
 	if !d.Accept {
 		w.WriteHeader(http.StatusUnauthorized) // rlm_rest превращает 401 в reject
@@ -94,11 +117,12 @@ func (a *api) authorize(w http.ResponseWriter, r *http.Request) {
 		"reply:Tunnel-Private-Group-Id": set(strconv.Itoa(d.VLAN)),
 		"reply:Session-Timeout":         set(strconv.Itoa(int(d.Recheck.Seconds()))),
 		"reply:Termination-Action":      set("RADIUS-Request"),
+		"reply:Acct-Interim-Interval":   set("600"),
 	})
 }
 
 func (a *api) rejected(w http.ResponseWriter, r *http.Request) {
-	req, ok := parse(w, r)
+	req, ok := parseAccess(w, r)
 	if !ok {
 		return
 	}
@@ -113,7 +137,33 @@ func (a *api) save(r access.Request, d access.Decision) {
 	}
 	slog.Info("access", "accepted", e.Accepted, "observed", e.Observed, "method", e.Method, "identity", e.Identity,
 		"mac", e.MAC, "switch", e.Switch, "port", e.Port, "vlan", e.VLAN, "reason", e.Reason)
-	a.record(e)
+	a.record(store.Record{Event: &e})
+}
+
+// FreeRADIUS присылает имя значения, а если его нет в словаре, число.
+var accountingStatus = map[string]string{
+	"Start": store.StatusStart, "1": store.StatusStart, "Stop": store.StatusStop, "2": store.StatusStop,
+	"Interim-Update": store.StatusUpdate, "3": store.StatusUpdate,
+	"Accounting-On": store.StatusReset, "7": store.StatusReset, "Accounting-Off": store.StatusReset, "8": store.StatusReset,
+}
+
+func (a *api) accounting(w http.ResponseWriter, r *http.Request) {
+	at, sw, ok := parse(w, r)
+	if !ok {
+		return
+	}
+	u := store.SessionUpdate{
+		At: time.Now().Add(-time.Duration(at.number("Acct-Delay-Time")) * time.Second), Status: accountingStatus[at.get("Acct-Status-Type")],
+		Switch: sw, ID: at.get("Acct-Session-Id"), MAC: at.get("Calling-Station-Id"), Identity: at.get("User-Name"),
+		Port: at.get("NAS-Port-Id", "NAS-Port"), IP: at.get("Framed-IP-Address"), Seconds: at.number("Acct-Session-Time"),
+		BytesIn:  at.number("Acct-Input-Gigawords")<<32 + at.number("Acct-Input-Octets"),
+		BytesOut: at.number("Acct-Output-Gigawords")<<32 + at.number("Acct-Output-Octets"),
+		Cause:    at.get("Acct-Terminate-Cause"),
+	}
+	if u.Status != "" && (u.ID != "" || u.Status == store.StatusReset) {
+		a.record(store.Record{Session: &u})
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func newUUID() string {

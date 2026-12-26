@@ -76,6 +76,8 @@ tr.off td { color: var(--muted); }
 .pages { display: flex; gap: 16px; }
 .qr { display: block; width: 240px; height: 240px; padding: 8px; background: #fff; image-rendering: pixelated; }
 code { font-family: ui-monospace, monospace; font-size: .95em; }
+.stack { display: grid; justify-items: start; gap: .25rem; }
+pre.select { user-select: all; }
 .secret { overflow-wrap: anywhere; user-select: all; }
 .codes { columns: 2; max-width: 460px; padding: 0; list-style: none; }
 pre { overflow-x: auto; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }

@@ -13,7 +13,7 @@ import (
 	"github.com/zqpmv/nac/internal/store"
 )
 
-type fakeStore struct{ events []store.Event }
+type fakeStore struct{ records []store.Record }
 
 func (f *fakeStore) AuthenticateNode(_ context.Context, secret string) (int64, error) {
 	if secret == "good" {
@@ -25,9 +25,13 @@ func (f *fakeStore) SnapshotVersion(context.Context) (string, error) { return "v
 func (f *fakeStore) Snapshot(context.Context) (access.Snapshot, string, error) {
 	return access.Snapshot{QuarantineVLAN: 99}, "v1", nil
 }
-func (f *fakeStore) SaveEvents(_ context.Context, _ int64, e []store.Event) error {
-	f.events = append(f.events, e...)
+func (f *fakeStore) SaveRecords(_ context.Context, _ int64, r []store.Record) error {
+	f.records = append(f.records, r...)
 	return nil
+}
+
+func (f *fakeStore) ClaimDisconnects(_ context.Context, nodeID int64) ([]store.Disconnect, error) {
+	return []store.Disconnect{{ID: "x", Kind: "disconnect"}}, nil
 }
 
 func serve(t *testing.T, s Store, ca *pki.Authority, cfg *tls.Config) string {
@@ -63,10 +67,10 @@ func TestNodeAPI(t *testing.T) {
 	if snap, _, err := c.Snapshot(ctx, version); err != nil || snap != nil {
 		t.Fatalf("unchanged snapshot: %+v, %v", snap, err)
 	}
-	if err := c.SendEvents(ctx, make([]store.Event, 2)); err != nil || len(fs.events) != 2 {
-		t.Fatalf("events: %d, %v", len(fs.events), err)
+	if err := c.SendRecords(ctx, make([]store.Record, 2)); err != nil || len(fs.records) != 2 {
+		t.Fatalf("events: %d, %v", len(fs.records), err)
 	}
-	if c.SendEvents(ctx, make([]store.Event, MaxEvents+1)) == nil {
+	if c.SendRecords(ctx, make([]store.Record, MaxRecords+1)) == nil {
 		t.Error("oversized batch accepted")
 	}
 

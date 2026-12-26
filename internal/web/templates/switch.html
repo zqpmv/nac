@@ -5,6 +5,9 @@
   <label>{{.T "field.name"}}<input name="name" value="{{$sw.Name}}" required maxlength="100" autocomplete="off"></label>
   <label>{{.T "switch.address"}}<input name="address" value="{{.Data.Address}}" required placeholder="192.168.1.2" autocomplete="off" spellcheck="false"></label>
   <p class="hint">{{.T "switch.address_hint"}}</p>
+  <label>{{.T "switch.platform"}}<select name="platform" required>{{if not $sw.Platform}}<option value="">{{.T "policy.choose"}}</option>{{end}}
+    {{range platforms}}<option value="{{.}}"{{if eq . $sw.Platform}} selected{{end}}>{{$.T (print "platform." .)}}</option>{{end}}</select></label>
+  <p class="hint">{{.T "switch.platform_hint"}}</p>
   {{if .CanConfig}}<label>{{if $sw.ID}}{{.T "switch.secret_new"}}{{else}}{{.T "switch.secret"}}{{end}}<input name="secret" minlength="16" maxlength="64" pattern="[A-Za-z0-9._\-]+" autocomplete="off" spellcheck="false"></label>
   <p class="hint">{{if $sw.ID}}{{.T "switch.secret_keep"}}{{else}}{{.T "switch.secret_random"}}{{end}}</p>{{end}}
   <label class="check"><input type="checkbox" name="authenticator" value="1"{{if $sw.RequireMessageAuthenticator}} checked{{end}}> {{.T "switch.authenticator"}}</label>
@@ -13,6 +16,7 @@
   {{if .CanConfig}}<button>{{.T "action.save"}}</button>{{end}}
 </fieldset></form>
 {{if and $sw.ID .CanConfig}}
+{{if ne $sw.Platform "other"}}<section><h2>{{.T "switch.setup"}}</h2><p>{{.T "switch.setup_intro"}}</p><p><a class="button" href="/switches/{{$sw.ID}}/setup">{{.T "switch.setup_open"}}</a></p></section>{{end}}
 <section><h2>{{.T "switch.reveal"}}</h2>
 {{if .Data.Secret}}<p><code class="secret">{{.Data.Secret}}</code></p>{{else}}
 <p>{{.T "switch.reveal_intro"}}</p>
@@ -20,4 +24,5 @@
 <section><h2>{{.T "switch.delete"}}</h2>
 <form method="post" action="{{.Path}}" hx-confirm="{{.T "switch.delete_confirm" $sw.Name}}"><input type="hidden" name="action" value="delete"><button class="danger">{{.T "action.delete"}}</button></form></section>
 {{end}}
+{{if .Data.Disconnects}}<section><h2>{{.T "sessions.requests"}}</h2>{{template "disconnects" (disconnects . .Data.Disconnects)}}</section>{{end}}
 {{end}}

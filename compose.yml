@@ -63,6 +63,7 @@ services:
       - /run/nac-node:uid=10001,mode=700
     ports:
       - "${NAC_RADIUS_PORT:-1812}:1812/udp"
+      - "${NAC_RADIUS_ACCT_PORT:-1813}:1813/udp"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

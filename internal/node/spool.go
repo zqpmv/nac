@@ -13,7 +13,7 @@ import (
 	"github.com/zqpmv/nac/internal/store"
 )
 
-// spool копит события на диске, пока нет связи с сервером.
+// spool копит сообщения для сервера на диске, пока нет связи с сервером.
 type spool struct {
 	pending, sending string
 	max              int
@@ -25,13 +25,13 @@ type spool struct {
 
 func newSpool(dir string, max int) (*spool, error) {
 	s := &spool{pending: filepath.Join(dir, "events.jsonl"), sending: filepath.Join(dir, "events.sending.jsonl"), max: max}
-	old, err := readEvents(s.pending)
+	old, err := readRecords(s.pending)
 	s.count = len(old)
 	return s, err
 }
 
-func (s *spool) add(e store.Event) {
-	b, err := json.Marshal(e)
+func (s *spool) add(r store.Record) {
+	b, err := json.Marshal(r)
 	if err != nil {
 		slog.Error("event not saved", "err", err)
 		return
@@ -60,7 +60,7 @@ func (s *spool) add(e store.Event) {
 }
 
 // take возвращает накопленное. События остаются на диске, пока не вызван done.
-func (s *spool) take() ([]store.Event, error) {
+func (s *spool) take() ([]store.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := os.Stat(s.sending); errors.Is(err, fs.ErrNotExist) {
@@ -72,12 +72,12 @@ func (s *spool) take() ([]store.Event, error) {
 		}
 		s.count, s.dropped = 0, 0
 	}
-	return readEvents(s.sending)
+	return readRecords(s.sending)
 }
 
 func (s *spool) done() error { return os.Remove(s.sending) }
 
-func readEvents(path string) ([]store.Event, error) {
+func readRecords(path string) ([]store.Record, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -86,19 +86,19 @@ func readEvents(path string) ([]store.Event, error) {
 		return nil, err
 	}
 	defer f.Close()
-	var out []store.Event
+	var out []store.Record
 	sc := bufio.NewScanner(f)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
 		if len(sc.Bytes()) == 0 {
 			continue
 		}
-		var e store.Event
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+		var r store.Record
+		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
 			slog.Warn("damaged event skipped", "err", err)
 			continue
 		}
-		out = append(out, e)
+		out = append(out, r)
 	}
 	return out, sc.Err()
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zqpmv/nac/internal/access"
+	"github.com/zqpmv/nac/internal/dynauth"
 	"github.com/zqpmv/nac/internal/pki"
 	"github.com/zqpmv/nac/internal/store"
 )
@@ -233,7 +234,8 @@ func (s *server) settings(r *request) error {
 			err = s.store.DeleteVLAN(r.Context(), r.actor(), int(r.number("id")))
 		case "save":
 			err = s.store.UpdateSettings(r.Context(), r.actor(),
-				store.Settings{QuarantineVLAN: int(r.number("quarantine")), ObserveVLAN: int(r.number("observe"))})
+				store.Settings{QuarantineVLAN: int(r.number("quarantine")), ObserveVLAN: int(r.number("observe")),
+					AutoDisconnect: r.FormValue("auto_disconnect") != ""})
 		default:
 			return errBadRequest
 		}
@@ -401,11 +403,13 @@ type switchPage struct {
 	Switch  store.Switch
 	Address string
 	Secret  string // показан по запросу
+
+	Disconnects []store.DisconnectRecord
 }
 
 func switchForm(r *request) (store.Switch, error) {
 	sw := store.Switch{Name: strings.TrimSpace(r.FormValue("name")), Enabled: r.FormValue("enabled") != "",
-		RequireMessageAuthenticator: r.FormValue("authenticator") != ""}
+		RequireMessageAuthenticator: r.FormValue("authenticator") != "", Platform: r.FormValue("platform")}
 	var err error
 	if sw.Address, err = netip.ParseAddr(strings.TrimSpace(r.FormValue("address"))); err != nil {
 		return sw, store.UserError("address")
@@ -438,6 +442,9 @@ func (s *server) networkSwitch(r *request) error {
 		return err
 	}
 	data := switchPage{Switch: sw, Address: sw.Address.String()}
+	if data.Disconnects, err = s.store.Disconnects(r.Context(), id, 10); err != nil {
+		return err
+	}
 	if !r.post() {
 		return r.render("switch", "page.switch", data)
 	}
@@ -465,7 +472,59 @@ func (s *server) networkSwitch(r *request) error {
 	return r.invalid(err, "switch", "page.switch", data)
 }
 
-// ---------- История и журнал ----------
+// ---------- Сеансы, история и журнал ----------
+
+func (s *server) sessions(r *request) error {
+	if r.post() {
+		kind := r.FormValue("action")
+		if kind != dynauth.KindDisconnect && kind != dynauth.KindBounce {
+			return errBadRequest
+		}
+		err := s.store.RequestDisconnect(r.Context(), r.actor(), r.number("id"), kind)
+		if err == nil {
+			return r.redirect("/sessions?saved")
+		}
+		data, dataErr := s.sessionsPage(r, store.SessionFilter{})
+		if dataErr != nil {
+			return dataErr
+		}
+		return r.invalid(err, "sessions", "page.sessions", data)
+	}
+	data, err := s.sessionsPage(r, store.SessionFilter{Search: r.FormValue("q"), Ended: r.FormValue("ended") != "", Before: r.number("before")})
+	if err != nil {
+		return err
+	}
+	return r.render("sessions", "page.sessions", data)
+}
+
+type sessionsPage struct {
+	Filter        store.SessionFilter
+	Sessions      []store.ActiveSession
+	Disconnects   []store.DisconnectRecord
+	Refresh, Next string
+}
+
+func (s *server) sessionsPage(r *request, f store.SessionFilter) (sessionsPage, error) {
+	out := sessionsPage{Filter: f}
+	var more bool
+	var err error
+	if out.Sessions, more, err = s.store.DeviceSessions(r.Context(), f); err != nil {
+		return out, err
+	}
+	query := url.Values{"q": {f.Search}}
+	if f.Ended {
+		query.Set("ended", "1")
+	}
+	if f.Before == 0 && !f.Ended {
+		out.Refresh = "/sessions?" + query.Encode()
+	}
+	if more {
+		query.Set("before", strconv.FormatInt(out.Sessions[len(out.Sessions)-1].ID, 10))
+		out.Next = "/sessions?" + query.Encode()
+	}
+	out.Disconnects, err = s.store.Disconnects(r.Context(), 0, 10)
+	return out, err
+}
 
 func (s *server) history(r *request) error {
 	f := store.HistoryFilter{Search: r.FormValue("q"), Result: r.FormValue("result"), Before: r.number("before")}

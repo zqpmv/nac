@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -133,16 +134,21 @@ func (s *Store) DeleteGroup(ctx context.Context, a Actor, id int64) error {
 	return s.change(ctx, a, "group.delete", "", "DELETE FROM device_groups WHERE id = $1 RETURNING name", id)
 }
 
-type Settings struct{ QuarantineVLAN, ObserveVLAN int } // 0: выключено
+type Settings struct {
+	QuarantineVLAN, ObserveVLAN int // 0: выключено
+	AutoDisconnect              bool
+}
 
 func (s *Store) Settings(ctx context.Context) (out Settings, err error) {
-	err = s.pool.QueryRow(ctx, "SELECT coalesce(quarantine_vlan_id, 0), coalesce(observe_vlan_id, 0) FROM settings").Scan(&out.QuarantineVLAN, &out.ObserveVLAN)
+	err = s.pool.QueryRow(ctx, "SELECT coalesce(quarantine_vlan_id, 0), coalesce(observe_vlan_id, 0), auto_disconnect FROM settings").
+		Scan(&out.QuarantineVLAN, &out.ObserveVLAN, &out.AutoDisconnect)
 	return out, err
 }
 
 func (s *Store) UpdateSettings(ctx context.Context, a Actor, v Settings) error {
-	return s.change(ctx, a, "settings.update", fmt.Sprintf("quarantine=%d observe=%d", v.QuarantineVLAN, v.ObserveVLAN),
-		"UPDATE settings SET quarantine_vlan_id = nullif($1, 0), observe_vlan_id = nullif($2, 0) RETURNING ''", v.QuarantineVLAN, v.ObserveVLAN)
+	return s.change(ctx, a, "settings.update", fmt.Sprintf("quarantine=%d observe=%d auto_disconnect=%t", v.QuarantineVLAN, v.ObserveVLAN, v.AutoDisconnect),
+		"UPDATE settings SET quarantine_vlan_id = nullif($1, 0), observe_vlan_id = nullif($2, 0), auto_disconnect = $3 RETURNING ''",
+		v.QuarantineVLAN, v.ObserveVLAN, v.AutoDisconnect)
 }
 
 // ---------- Устройства ----------
@@ -464,9 +470,18 @@ type Switch struct {
 	Address                     netip.Addr
 	RequireMessageAuthenticator bool
 	Enabled                     bool
+	Platform                    string
 }
 
-const switchSelect = "SELECT id, name, address, require_message_authenticator, enabled FROM switches "
+const (
+	PlatformHuaweiV200 = "huawei-v200" // VRP5: S5735-L, S5735-S и другие без -V2
+	PlatformHuaweiV600 = "huawei-v600" // YunShan OS: CloudEngine S5735-L-V2 и новее
+	PlatformOther      = "other"
+)
+
+var Platforms = []string{PlatformHuaweiV200, PlatformHuaweiV600, PlatformOther}
+
+const switchSelect = "SELECT id, name, address, require_message_authenticator, enabled, platform FROM switches "
 
 func (s *Store) Switches(ctx context.Context) ([]Switch, error) {
 	rows, err := s.pool.Query(ctx, switchSelect+"ORDER BY name")
@@ -486,7 +501,7 @@ func (s *Store) Switch(ctx context.Context, id int64) (Switch, error) {
 }
 
 func (sw Switch) describe() string {
-	return fmt.Sprintf("address=%s message_authenticator=%t enabled=%t", sw.Address, sw.RequireMessageAuthenticator, sw.Enabled)
+	return fmt.Sprintf("address=%s platform=%s message_authenticator=%t enabled=%t", sw.Address, sw.Platform, sw.RequireMessageAuthenticator, sw.Enabled)
 }
 
 func (sw *Switch) normalize() error {
@@ -494,6 +509,9 @@ func (sw *Switch) normalize() error {
 		return UserError("address")
 	}
 	sw.Address = sw.Address.Unmap()
+	if !slices.Contains(Platforms, sw.Platform) {
+		return UserError("platform")
+	}
 	return checkName(sw.Name)
 }
 
@@ -512,9 +530,9 @@ func (s *Store) CreateSwitch(ctx context.Context, a Actor, sw Switch, secret str
 		return 0, err
 	}
 	err = s.tx(ctx, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO switches (name, address, secret_enc, require_message_authenticator, enabled)
-			VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-			sw.Name, sw.Address, s.box.Seal(switchSecret, []byte(secret)), sw.RequireMessageAuthenticator, sw.Enabled).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO switches (name, address, secret_enc, require_message_authenticator, enabled, platform)
+			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+			sw.Name, sw.Address, s.box.Seal(switchSecret, []byte(secret)), sw.RequireMessageAuthenticator, sw.Enabled, sw.Platform).Scan(&id); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, a, "switch.create", sw.Name, sw.describe())
@@ -537,8 +555,8 @@ func (s *Store) UpdateSwitch(ctx context.Context, a Actor, sw Switch, secret str
 		details += " new_secret=true"
 	}
 	return s.change(ctx, a, "switch.update", details, `UPDATE switches SET name = $2, address = $3, require_message_authenticator = $4, enabled = $5,
-			secret_enc = coalesce($6, secret_enc), updated_at = now() WHERE id = $1 RETURNING name`,
-		sw.ID, sw.Name, sw.Address, sw.RequireMessageAuthenticator, sw.Enabled, sealed)
+			secret_enc = coalesce($6, secret_enc), platform = $7, updated_at = now() WHERE id = $1 RETURNING name`,
+		sw.ID, sw.Name, sw.Address, sw.RequireMessageAuthenticator, sw.Enabled, sealed, sw.Platform)
 }
 
 func (s *Store) DeleteSwitch(ctx context.Context, a Actor, id int64) error {
@@ -792,16 +810,16 @@ type ExpiringCertificate struct {
 }
 
 type Overview struct {
-	Devices, Accepted, Denied, Observed int // входы за сутки
-	Nodes                               []Node
-	Unknown                             []UnknownDevice
-	Expiring                            []ExpiringCertificate
+	Devices, Online, Accepted, Denied, Observed int // входы за сутки
+	Nodes                                       []Node
+	Unknown                                     []UnknownDevice
+	Expiring                                    []ExpiringCertificate
 }
 
 func (s *Store) Overview(ctx context.Context) (out Overview, err error) {
-	if err = s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM devices), count(*) FILTER (WHERE accepted AND NOT observed),
+	if err = s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM devices), (SELECT count(*) FROM sessions x WHERE NOT (`+endedSQL+`)), count(*) FILTER (WHERE accepted AND NOT observed),
 			count(*) FILTER (WHERE NOT accepted), count(*) FILTER (WHERE observed)
-		FROM auth_events WHERE at > now() - interval '24 hours'`).Scan(&out.Devices, &out.Accepted, &out.Denied, &out.Observed); err != nil {
+		FROM auth_events WHERE at > now() - interval '24 hours'`).Scan(&out.Devices, &out.Online, &out.Accepted, &out.Denied, &out.Observed); err != nil {
 		return out, err
 	}
 	rows, err := s.pool.Query(ctx, "SELECT name, enabled, last_seen_at, coalesce(last_seen_at > now() - interval '30 seconds', false) FROM nodes ORDER BY name")

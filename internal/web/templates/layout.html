@@ -15,6 +15,7 @@
   <nav aria-label="{{.T "nav.main"}}">
     {{template "nav" (link . "/" "page.overview")}}
     {{template "nav" (link . "/devices" "page.devices")}}
+    {{template "nav" (link . "/sessions" "page.sessions")}}
     {{template "nav" (link . "/groups" "page.groups")}}
     {{template "nav" (link . "/policies" "page.policies")}}
     {{template "nav" (link . "/switches" "page.switches")}}
@@ -38,4 +39,8 @@
 </body>
 </html>
 {{define "nav"}}<a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}>{{.Text}}</a>{{end}}
+{{define "disconnects"}}<div class="table"><table>
+<thead><tr><th>{{.T "field.time"}}</th><th>MAC</th><th>{{.T "field.switch"}}</th><th>{{.T "disconnects.what"}}</th><th>{{.T "disconnects.who"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
+<tbody>{{range .List}}<tr><td>{{$.Seconds .At}}</td><td><code>{{.MAC}}</code></td><td>{{.Switch}}</td><td>{{$.T (print "disconnects." .Kind)}}</td><td>{{with .Admin}}{{.}}{{else}}{{$.T "disconnects.auto"}}{{end}}</td>
+<td><span class="tag{{if eq .Result "ok"}} ok{{else if ne .Result "waiting"}} bad{{end}}">{{$.Result .Result}}</span></td></tr>{{end}}</tbody></table></div>{{end}}
 {{define "languages"}}<p class="languages">{{range .Languages}}<a href="?lang={{.}}"{{if eq . $.Lang}} aria-current="true"{{end}} lang="{{.}}">{{$.T (print "language." .)}}</a>{{end}}</p>{{end}}

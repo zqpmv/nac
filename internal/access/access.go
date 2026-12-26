@@ -37,6 +37,7 @@ type Snapshot struct {
 	Timezone       string   `json:"timezone"`
 	QuarantineVLAN int      `json:"quarantine_vlan"` // 0: незнакомым устройствам отказ
 	ObserveVLAN    int      `json:"observe_vlan"`    // не 0: режим наблюдения
+	AutoDisconnect bool     `json:"auto_disconnect"` // отключать, если после изменения настроек решение стало другим
 	Switches       []Switch `json:"switches"`
 	Devices        []Device `json:"devices"`
 	Policies       []Policy `json:"policies"` // в порядке проверки

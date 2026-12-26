@@ -25,7 +25,7 @@ import (
 	"github.com/zqpmv/nac/internal/store"
 )
 
-//go:embed static templates enroll
+//go:embed static templates enroll switchconf
 var files embed.FS
 
 const (
@@ -42,6 +42,7 @@ type server struct {
 	texts    i18n.Catalog
 	version  string
 	location *time.Location
+	address  string // IP-адрес сервера для команд коммутатора, если известен
 	pages    map[string]*template.Template
 }
 
@@ -74,8 +75,8 @@ func allowed(role store.Role, p permission) bool {
 	return false
 }
 
-// New собирает панель. timezone задаёт пояс, в котором показывается время.
-func New(st *store.Store, ca *pki.Authority, version, timezone string) (http.Handler, error) {
+// New собирает панель. timezone задаёт пояс, в котором показывается время, names: имена и адреса сервера.
+func New(st *store.Store, ca *pki.Authority, version, timezone string, names []string) (http.Handler, error) {
 	texts, err := i18n.Load()
 	if err != nil {
 		return nil, err
@@ -85,6 +86,12 @@ func New(st *store.Store, ca *pki.Authority, version, timezone string) (http.Han
 		return nil, err
 	}
 	s := &server{store: st, ca: ca, texts: texts, version: version, location: location}
+	for _, name := range names {
+		if ip, err := netip.ParseAddr(name); err == nil && !ip.IsLoopback() {
+			s.address = name
+			break
+		}
+	}
 	if s.pages, err = parsePages(); err != nil {
 		return nil, err
 	}
@@ -117,6 +124,8 @@ func New(st *store.Store, ca *pki.Authority, version, timezone string) (http.Han
 		{"/switches", view, -1, s.switches},
 		{"/switches/new", config, config, s.switchNew},
 		{"/switches/{id}", view, config, s.networkSwitch},
+		{"/switches/{id}/setup", config, config, s.switchSetup},
+		{"/sessions", view, devices, s.sessions},
 		{"/settings", view, config, s.settings},
 		{"/history", view, -1, s.history},
 		{"/audit", audit, -1, s.audit},
@@ -325,6 +334,30 @@ func (p page) format(t time.Time, clock string) string {
 	return t.In(p.r.s.location).Format(date + clock)
 }
 
+// Bytes показывает объём данных.
+func (p page) Bytes(n int64) (string, error) {
+	units := []string{"unit.b", "unit.kb", "unit.mb", "unit.gb", "unit.tb"}
+	v, i := float64(n), 0
+	for ; v >= 1024 && i < len(units)-1; i++ {
+		v /= 1024
+	}
+	unit, err := p.T(units[i])
+	if v >= 10 || i == 0 {
+		return fmt.Sprintf("%.0f %s", v, unit), err
+	}
+	return fmt.Sprintf("%.1f %s", v, unit), err
+}
+
+// Result объясняет, чем закончился запрос на отключение.
+func (p page) Result(result string) string {
+	kind, code, _ := strings.Cut(result, " ")
+	text := p.Code("disconnect_result.", kind)
+	if code != "" {
+		text += " (" + code + ")"
+	}
+	return text
+}
+
 // Seconds показывает точное время для историй.
 func (p page) Seconds(t time.Time) string { return p.format(t, " 15:04:05") }
 
@@ -333,12 +366,19 @@ type navLink struct {
 	Current    bool
 }
 
+type disconnectList struct {
+	page
+	List []store.DisconnectRecord
+}
+
 var functions = template.FuncMap{
 	"link": func(p page, path, key string) (navLink, error) {
 		text, err := p.T(key)
 		return navLink{path, text, p.Path() == path || path != "/" && strings.HasPrefix(p.Path(), path+"/")}, err
 	},
-	"results": func() []string { return []string{"accepted", "denied", "observed"} },
+	"disconnects": func(p page, list []store.DisconnectRecord) disconnectList { return disconnectList{p, list} },
+	"platforms":   func() []string { return store.Platforms },
+	"results":     func() []string { return []string{"accepted", "denied", "observed"} },
 }
 
 func parsePages() (map[string]*template.Template, error) {

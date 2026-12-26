@@ -22,6 +22,10 @@ nac() { docker compose exec -T nac nac "$@"; }
 tls() { docker compose exec -T strict client tls $RADIUS "$strict_secret" "/work/$1" "$2"; }
 mab() { docker compose exec -T strict client mab $RADIUS "$strict_secret" "$1" "$2"; }
 raw() { docker compose exec -T "$1" client raw $RADIUS "$2" "$3"; }
+acct() { docker compose exec -T strict client acct $RADIUS "$strict_secret" "$@"; }
+requests() { # сколько запросов на отключение получил коммутатор
+  docker compose exec -T strict sh -c "grep -ci '$1' /tmp/requests || true"
+}
 cert() { # выпустить сертификат в каталог
   mkdir -p "$STAND_DIR/$2"
   nac device-cert "$1" > "$STAND_DIR/$2/$1.p12" 2> "$STAND_DIR/$2/$1.pass"
@@ -55,6 +59,7 @@ sql "INSERT INTO vlans VALUES (10,'office'),(20,'printers'),(30,'lab'),(77,'obse
      INSERT INTO policies (priority,name,group_id,action,vlan_id) VALUES (10,'staff',1,'allow',10),(20,'printers',2,'allow',20),(30,'lab',3,'allow',30);"
 strict_secret=$(nac switch-add strict 172.31.250.11)
 legacy_secret=$(nac switch-add legacy 172.31.250.12 no-message-authenticator)
+docker compose exec -d strict switch.py "$strict_secret"
 cert pc-01 a
 synced
 
@@ -68,6 +73,15 @@ check "no Message-Authenticator, legacy switch" "$(raw legacy "$legacy_secret" 0
 check "wrong RADIUS secret" "$(docker compose exec -T strict client mab $RADIUS "$legacy_secret" 00e0fc123456 00-e0-fc-12-34-56)" timeout
 check "unregistered switch" "$(raw stranger "$strict_secret" 00e0fc123456)" timeout
 
+check "accounting start" "$(acct Start s1 00-E0-FC-12-34-56)" ok
+check "accounting update" "$(acct Interim-Update s1 00-E0-FC-12-34-56)" ok
+check "session is online with traffic over 4 GB" "$(eventually "SELECT count(*) = 1 FROM sessions WHERE ended_at IS NULL AND ip = '10.0.0.7' AND port = 'port-1' AND bytes_in = 1000 AND bytes_out = 4294967301")" yes
+sql "INSERT INTO disconnects (switch_address, mac, kind, admin_login) VALUES ('172.31.250.11', '00e0fc123456', 'bounce', 'stand')"
+check "port restart from the panel" "$(eventually "SELECT count(*) = 1 FROM disconnects WHERE kind = 'bounce' AND result = 'ok'")" yes
+check "the switch received it" "$(requests 'bounce 00-E0-FC-12-34-56')" 1
+check "accounting stop" "$(acct Stop s1 00-E0-FC-12-34-56)" ok
+check "session has ended" "$(eventually "SELECT count(*) = 1 FROM sessions WHERE ended_at IS NOT NULL")" yes
+
 mkdir -p "$STAND_DIR/evil"
 docker compose exec -T strict bash -c 'cd /tmp && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=pc-01 -keyout k -out c -days 2 2>/dev/null && openssl pkcs12 -export -in c -inkey k -passout pass:evil' > "$STAND_DIR/evil/pc-01.p12"
 echo evil > "$STAND_DIR/evil/pc-01.pass"; cp "$STAND_DIR/a/ca.crt" "$STAND_DIR/evil/"
@@ -77,6 +91,9 @@ check "its rejection is in the history" "$(eventually "SELECT count(*) > 0 FROM 
 cert pc-01 b
 sql "UPDATE devices SET group_id = 3 WHERE name = 'pc-01'; UPDATE settings SET quarantine_vlan_id = 99;"
 synced
+check "changed group disconnects the computer" "$(eventually "SELECT count(*) = 1 FROM disconnects WHERE admin_login = '' AND mac = '020000000001' AND result = 'ok'")" yes
+check "the switch received it once" "$(requests 'disconnect 02-00-00-00-00-01')" 1
+check "the printer stays online" "$(requests 'disconnect 00-E0-FC-12-34-56')" 0
 check "replaced certificate" "$(tls a pc-01)" reject
 check "new certificate and group" "$(tls b pc-01)" 30
 check "unknown MAC goes to quarantine" "$(mab aabbccddeeff aa-bb-cc-dd-ee-ff)" 99

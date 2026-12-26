@@ -2,6 +2,7 @@
 {{if .Data.Settings.ObserveVLAN}}<p class="alert">{{.T "overview.observe" .Data.Settings.ObserveVLAN}}</p>{{end}}
 <dl class="stats">
   <div><dt>{{.T "overview.devices"}}</dt><dd><a href="/devices">{{.Data.Devices}}</a></dd></div>
+  <div><dt>{{.T "overview.sessions"}}</dt><dd><a href="/sessions">{{.Data.Online}}</a></dd></div>
   <div><dt>{{.T "overview.accepted"}}</dt><dd><a href="/history?result=accepted">{{.Data.Accepted}}</a></dd></div>
   <div><dt>{{.T "overview.denied"}}</dt><dd><a href="/history?result=denied">{{.Data.Denied}}</a></dd></div>
   {{if .Data.Observed}}<div><dt>{{.T "overview.observed"}}</dt><dd><a href="/history?result=observed">{{.Data.Observed}}</a></dd></div>{{end}}

@@ -19,6 +19,8 @@
   <label>{{.T "settings.observe"}}<select name="observe"><option value="0">{{.T "settings.observe_off"}}</option>
     {{range .Data.VLANs}}<option value="{{.ID}}"{{if eq .ID $.Data.Settings.ObserveVLAN}} selected{{end}}>VLAN {{.ID}} {{.Name}}</option>{{end}}</select></label>
   <p class="hint">{{.T "settings.observe_hint"}}</p>
+  <label class="check"><input type="checkbox" name="auto_disconnect" value="1"{{if .Data.Settings.AutoDisconnect}} checked{{end}}> {{.T "settings.auto_disconnect"}}</label>
+  <p class="hint">{{.T "settings.auto_disconnect_hint"}}</p>
   {{if .CanConfig}}<button>{{.T "action.save"}}</button>{{end}}
 </fieldset></form></section>
 <section><h2>{{.T "settings.ca"}}</h2>

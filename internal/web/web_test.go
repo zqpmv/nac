@@ -50,7 +50,7 @@ func newPanel(t *testing.T) *panel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(st, ca, "test", "Asia/Jerusalem")
+	h, err := New(st, ca, "test", "Asia/Jerusalem", []string{"localhost", "192.0.2.100"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestFromSignInToCertificate(t *testing.T) {
 	b.want(200, "/settings", `value="99" selected`, "/settings", "action", "save", "quarantine", "99", "observe", "0")
 	b.want(200, "/groups", "staff", "/groups", "action", "create", "name", "staff")
 	b.want(422, "/switches/new", "Укажите IP-адрес", "/switches/new", "name", "sw-1", "address", "nope")
-	b.want(200, "/switches/1", "sw-1", "/switches/new", "name", "sw-1", "address", "192.0.2.1", "enabled", "1", "authenticator", "1")
+	b.want(200, "/switches/1", "sw-1", "/switches/new", "name", "sw-1", "address", "192.0.2.1", "platform", "huawei-v600", "enabled", "1", "authenticator", "1")
 	if body := b.want(200, "/switches/1", "", "/switches/1", "action", "reveal"); len(secretRe.FindStringSubmatch(body)[1]) != 32 {
 		t.Error("no secret")
 	}
@@ -272,11 +272,11 @@ func TestHistoryAndUnknownDevices(t *testing.T) {
 	if _, err := p.store.AddNode(ctx, "local"); err != nil {
 		t.Fatal(err)
 	}
-	event := func(n string, e store.Event) store.Event {
+	event := func(n string, e store.Event) store.Record {
 		e.ID, e.At, e.Method, e.Switch = "11111111-1111-4111-8111-11111111111"+n, time.Now(), "mac", netip.MustParseAddr("192.0.2.1")
-		return e
+		return store.Record{Event: &e}
 	}
-	if err := p.store.SaveEvents(ctx, 1, []store.Event{
+	if err := p.store.SaveRecords(ctx, 1, []store.Record{
 		event("1", store.Event{Accepted: true, DeviceID: 1, MAC: "00e0fc000001", VLAN: 20, Reason: "allowed", Port: "GigabitEthernet0/0/1"}),
 		event("2", store.Event{MAC: "00e0fc000002", Identity: "<b>x</b>", Reason: "unknown_device"}),
 		event("3", store.Event{Accepted: true, Observed: true, MAC: "00e0fc000001", DeviceID: 1, Reason: "reason_from_a_newer_node"}),
@@ -296,6 +296,51 @@ func TestHistoryAndUnknownDevices(t *testing.T) {
 	}
 	if _, _, body := b.get("/"); strings.Contains(body, "00:e0:fc:00:00:01") {
 		t.Error("known device is listed as unknown")
+	}
+}
+
+func TestSessionsAndSwitchSetup(t *testing.T) {
+	p, ctx := newPanel(t), context.Background()
+	b, _ := p.owner()
+	if _, err := p.store.AddNode(ctx, "local"); err != nil {
+		t.Fatal(err)
+	}
+	b.want(200, "/switches/1", "", "/switches/new", "name", "sw", "address", "192.0.2.1", "platform", "huawei-v600", "enabled", "1")
+	u := store.SessionUpdate{At: time.Now(), Status: store.StatusStart, Switch: netip.MustParseAddr("192.0.2.1"), ID: "s1",
+		MAC: "00e0fc000001", IP: "10.0.0.7", Port: "GE1/0/5", BytesIn: 5 << 20}
+	if err := p.store.SaveRecords(ctx, 1, []store.Record{{Session: &u}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body := b.get("/sessions"); !containsAll(body, []string{"00:e0:fc:00:00:01", "10.0.0.7", "GE1/0/5", "5.0 МБ", "Перезапустить порт"}) {
+		t.Errorf("sessions:\n%s", body)
+	}
+	b.want(200, "/sessions", "ожидает", "/sessions", "id", "1", "action", "bounce")
+	b.want(422, "/sessions", "уже закончился", "/sessions", "id", "404", "action", "disconnect")
+	b.want(400, "/sessions", "", "/sessions", "id", "1", "action", "reboot")
+
+	const setup = "/switches/1/setup"
+	b.want(422, setup, "Сначала добавьте VLAN", setup, "server", "192.0.2.100", "ports", "GE1/0/1")
+	for i := range 12 {
+		if err := p.store.AddVLAN(ctx, store.CLI, store.VLAN{ID: 10 + i, Name: "v" + strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.want(422, setup, "Укажите порты", setup, "server", "192.0.2.100", "ports", "GE1/0/1\nsave")
+	if _, _, body := b.get(setup); !strings.Contains(body, `value="192.0.2.100"`) {
+		t.Error("server address is not filled in")
+	}
+	body := b.want(200, setup, "", setup, "server", "192.0.2.100", "ports", "GE1/0/1-3, GE1/0/9", "fallback", "11")
+	if !containsAll(body, []string{"radius local-ip 192.0.2.1\n", "vlan batch 10 11 12 13 14 15 16 17 18 19\nvlan batch 20 21\n", "interface GE1/0/3\n",
+		"interface GE1/0/9\n", " port hybrid untagged vlan 20 21\n", "authorize vlan 11\n", "Держите открытой консоль"}) || strings.Contains(body, "GE1/0/4") {
+		t.Errorf("commands:\n%s", body)
+	}
+}
+
+func TestExpandPorts(t *testing.T) {
+	for list, want := range map[string]int{"GE1/0/1": 1, "GigabitEthernet0/0/1-24, XGigabitEthernet0/0/1": 25, "": 0, "GE1/0/5-1": 0, "GE1/0/1-101": 0, "GE1/0/1?": 0, "1/0/1": 0} {
+		if got, ok := expandPorts(list); ok != (want > 0) || ok && len(got) != want {
+			t.Errorf("%q: %v, %v", list, got, ok)
+		}
 	}
 }
 
@@ -356,23 +401,23 @@ func TestImportAndExport(t *testing.T) {
 func TestRoles(t *testing.T) {
 	p := newPanel(t)
 	owner, _ := p.owner()
-	owner.want(200, "/switches/1", "", "/switches/new", "name", "sw", "address", "192.0.2.1", "enabled", "1")
+	owner.want(200, "/switches/1", "", "/switches/new", "name", "sw", "address", "192.0.2.1", "platform", "huawei-v600", "enabled", "1")
 	owner.want(200, "/policies", "", "/policies/new", "name", "deny", "vlan", "deny")
 	owner.want(200, "/devices/1", "", "/devices/new", "method", "mac", "mac", "00:e0:fc:12:34:56")
 
 	pages := strings.Fields("/ /devices /devices/1 /devices/new /devices/import /devices/export /groups /policies /policies/1 /policies/new " +
-		"/switches /switches/1 /switches/new /settings /history /audit /admins /profile /ca.crt")
+		"/switches /switches/1 /switches/new /switches/1/setup /sessions /settings /history /audit /admins /profile /ca.crt")
 	denied := map[store.Role]string{
 		store.RoleOwner:    "",
 		store.RoleAdmin:    "/admins",
-		store.RoleOperator: "/policies/new /switches/new /audit /admins",
-		store.RoleAuditor:  "/devices/new /devices/import /policies/new /switches/new /admins",
+		store.RoleOperator: "/policies/new /switches/new /switches/1/setup /audit /admins",
+		store.RoleAuditor:  "/devices/new /devices/import /policies/new /switches/new /switches/1/setup /admins",
 	}
 	// Действия, которые роли недоступны, даже если отправить форму вручную.
 	actions := map[store.Role][]string{
 		store.RoleAdmin:    {"/admins"},
 		store.RoleOperator: {"/admins", "/policies", "/policies/1", "/policies/new", "/switches/1", "/switches/new", "/settings"},
-		store.RoleAuditor: {"/admins", "/policies", "/policies/1", "/policies/new", "/switches/1", "/switches/new", "/settings",
+		store.RoleAuditor: {"/admins", "/policies", "/policies/1", "/policies/new", "/switches/1", "/switches/new", "/settings", "/sessions", "/switches/1/setup",
 			"/devices/1", "/devices/new", "/devices/import", "/groups"},
 	}
 	for role, no := range denied {

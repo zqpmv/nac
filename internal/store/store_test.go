@@ -79,7 +79,7 @@ func TestSnapshot(t *testing.T) {
 		UPDATE settings SET quarantine_vlan_id = 99;`)
 	address := netip.MustParseAddr("192.0.2.1")
 	const secret = "0123456789abcdef"
-	_, err := s.CreateSwitch(ctx, CLI, Switch{Name: "sw", Address: address, Enabled: true}, secret)
+	_, err := s.CreateSwitch(ctx, CLI, Switch{Name: "sw", Address: address, Enabled: true, Platform: PlatformOther}, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := access.Snapshot{
-		Timezone: "UTC", QuarantineVLAN: 99,
+		Timezone: "UTC", QuarantineVLAN: 99, AutoDisconnect: true,
 		Switches: []access.Switch{{ID: 1, Address: address, Secret: secret}},
 		Devices: []access.Device{
 			{ID: 1, Method: "certificate", Name: "pc-01", GroupID: 1, Enabled: true, Serial: pair.Cert.SerialNumber.Text(16)},
@@ -132,7 +132,7 @@ func TestSnapshot(t *testing.T) {
 func TestCreateSwitchRejectsUnsafeSecret(t *testing.T) {
 	s := testStore(t)
 	for _, bad := range []string{"short", strings.Repeat("a", 65), "sixteen-chars\"}\nx"} {
-		if _, err := s.CreateSwitch(context.Background(), CLI, Switch{Name: "sw", Address: netip.MustParseAddr("192.0.2.1")}, bad); err == nil {
+		if _, err := s.CreateSwitch(context.Background(), CLI, Switch{Name: "sw", Address: netip.MustParseAddr("192.0.2.1"), Platform: PlatformOther}, bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
@@ -170,7 +170,7 @@ func TestSaveEvents(t *testing.T) {
 	// Имя пользователя приходит из сети и может содержать что угодно.
 	odd := Event{ID: "22222222-2222-4222-8222-222222222222", At: time.Now(), Method: "?", Identity: "a\x00\xff" + strings.Repeat("ы", 300), MAC: "junk"}
 	for range 2 {
-		if err := s.SaveEvents(ctx, 1, []Event{good, odd}); err != nil {
+		if err := s.SaveRecords(ctx, 1, []Record{{Event: &good}, {Event: &odd}}); err != nil {
 			t.Fatal(err)
 		}
 	}
