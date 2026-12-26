@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,6 +77,12 @@ func (s *Store) SaveRecords(ctx context.Context, nodeID int64, records []Record)
 	return s.pool.SendBatch(ctx, batch).Close()
 }
 
+// lastAccess берёт устройство и VLAN из последнего разрешённого входа: в данных учёта их нет.
+func lastAccess(column string) string {
+	return "SELECT " + column + ` FROM auth_events WHERE mac = $4::text::macaddr AND switch_address = $1 AND accepted
+		AND at <= coalesce($12, now()) ORDER BY at DESC LIMIT 1`
+}
+
 func queueSession(batch *pgx.Batch, nodeID int64, u SessionUpdate) {
 	if u.Status == StatusReset {
 		batch.Queue(`UPDATE sessions SET ended_at = greatest($2, started_at), end_cause = 'NAS-Reboot'
@@ -103,12 +110,13 @@ func queueSession(batch *pgx.Batch, nodeID int64, u SessionUpdate) {
 			u.Switch, mac, u.At, clean(u.ID))
 	}
 	batch.Queue(`INSERT INTO sessions AS s (switch_address, acct_session_id, node_id, mac, identity, port, ip, bytes_in, bytes_out,
-			started_at, updated_at, ended_at, end_cause)
-		VALUES ($1, $2, $3, $4::text::macaddr, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			started_at, updated_at, ended_at, end_cause, device_id, vlan_id)
+		VALUES ($1, $2, $3, $4::text::macaddr, $5, $6, $7, $8, $9, $10, $11, $12, $13, (`+lastAccess("device_id")+`), (`+lastAccess("vlan_id")+`))
 		ON CONFLICT (switch_address, acct_session_id) DO UPDATE SET node_id = excluded.node_id, ip = coalesce(excluded.ip, s.ip),
 			bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, updated_at = excluded.updated_at,
 			started_at = CASE WHEN excluded.started_at > s.ended_at THEN excluded.started_at ELSE s.started_at END,
-			ended_at = excluded.ended_at, end_cause = excluded.end_cause
+			ended_at = excluded.ended_at, end_cause = excluded.end_cause, vlan_id = coalesce(excluded.vlan_id, s.vlan_id),
+			device_id = CASE WHEN excluded.vlan_id IS NULL THEN s.device_id ELSE excluded.device_id END
 		-- Опоздавшее сообщение не открывает законченный сеанс, а новый сеанс с тем же номером открывает.
 		WHERE s.updated_at <= excluded.updated_at
 			AND (s.ended_at IS NULL OR s.end_cause = 'Lost-Stop' OR excluded.started_at > s.ended_at)`,
@@ -151,14 +159,10 @@ type ActiveSession struct {
 	EndCause   string
 }
 
-// Устройство и VLAN берём из последнего разрешённого входа: в данных учёта их нет.
 const sessionSelect = `SELECT x.id, coalesce(sw.name, host(x.switch_address)), coalesce(sw.id, 0), coalesce(sw.platform, 'other'), x.port,
-		coalesce(x.mac::text, ''), x.identity, coalesce(d.id, 0), coalesce(d.name, ''), coalesce(host(x.ip), ''), coalesce(e.vlan_id, 0),
+		coalesce(x.mac::text, ''), x.identity, coalesce(d.id, 0), coalesce(d.name, ''), coalesce(host(x.ip), ''), coalesce(x.vlan_id, 0),
 		x.bytes_in, x.bytes_out, x.started_at, x.updated_at, x.ended_at, x.end_cause
-	FROM sessions x LEFT JOIN switches sw ON sw.address = x.switch_address
-	LEFT JOIN LATERAL (SELECT device_id, vlan_id FROM auth_events WHERE mac = x.mac AND switch_address = x.switch_address AND accepted
-		AND at <= coalesce(x.ended_at, now()) ORDER BY at DESC LIMIT 1) e ON true
-	LEFT JOIN devices d ON d.id = e.device_id `
+	FROM sessions x LEFT JOIN switches sw ON sw.address = x.switch_address LEFT JOIN devices d ON d.id = x.device_id`
 
 // Коммутатор присылает данные каждые 10 минут. Если их нет дольше, сеанс считается законченным.
 const endedSQL = "x.ended_at IS NOT NULL OR x.updated_at < now() - interval '35 minutes'"
@@ -172,10 +176,22 @@ type SessionFilter struct {
 
 // DeviceSessions возвращает сеансы от новых к старым.
 func (s *Store) DeviceSessions(ctx context.Context, f SessionFilter) (out []ActiveSession, more bool, err error) {
-	rows, err := s.pool.Query(ctx, sessionSelect+`WHERE (`+endedSQL+`) = $3 AND ($4 = 0 OR x.id < $4)
-			AND ($6 = 0 OR d.id = $6)
-			AND ($1 = '' OR x.identity ILIKE $1 OR d.name ILIKE $1 OR sw.name ILIKE $1 OR host(x.ip) LIKE $1 OR replace(x.mac::text, ':', '') LIKE $2)
-		ORDER BY x.id DESC LIMIT $5`, append(searchArgs(f.Search), f.Ended, f.Before, PageSize+1, f.DeviceID)...)
+	var q filter
+	if f.Ended {
+		q.add("(" + endedSQL + ")")
+	} else {
+		q.add("x.ended_at IS NULL AND NOT (" + endedSQL + ")") // первое условие подсказывает базе индекс
+	}
+	if f.Before != 0 {
+		q.add("x.id < ?", f.Before)
+	}
+	if f.DeviceID != 0 {
+		q.add("x.device_id = ?", f.DeviceID)
+	}
+	if text, mac := searchPatterns(f.Search); text != "" {
+		q.add(`(x.identity ILIKE ? OR d.name ILIKE ? OR sw.name ILIKE ? OR host(x.ip) LIKE ? OR replace(x.mac::text, ':', '') LIKE ?)`, text, text, text, text, mac)
+	}
+	rows, err := s.pool.Query(ctx, sessionSelect+q.where()+" ORDER BY x.id DESC LIMIT "+strconv.Itoa(PageSize+1), q.args()...)
 	if err != nil {
 		return nil, false, err
 	}

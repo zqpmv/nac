@@ -1,10 +1,16 @@
 # Свой сервер уведомлений: Gotify и помощник iGotify, который доставляет их на iPhone.
 # Включается в .env: COMPOSE_FILE=compose.yml:compose.gotify.yml
 # Телефону нужен доступ к обоим по HTTPS, поэтому поставьте перед ними обратный прокси с сертификатом.
+# Без ограничения журналы контейнеров со временем заняли бы весь диск.
+x-logs: &logs
+  driver: json-file
+  options: {max-size: 50m, max-file: "5"}
+
 services:
   gotify:
     image: gotify/server:3.2.0
     restart: unless-stopped
+    logging: *logs
     environment:
       GOTIFY_DEFAULTUSER_PASS: ${GOTIFY_DEFAULTUSER_PASS:?set a password for the first Gotify user, admin}
     volumes:
@@ -16,6 +22,7 @@ services:
   igotify:
     image: ghcr.io/androidseb25/igotify-notification-assist:v1.6.1.1
     restart: unless-stopped
+    logging: *logs
     depends_on:
       gotify:
         condition: service_healthy

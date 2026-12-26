@@ -2,6 +2,11 @@
 # их показывает панель: Настройки, Узлы и копии.
 name: nac-node
 
+# Без ограничения журналы контейнеров со временем заняли бы весь диск.
+x-logs: &logs
+  driver: json-file
+  options: {max-size: 50m, max-file: "5"}
+
 services:
   radius:
     build:
@@ -10,6 +15,7 @@ services:
       args:
         VERSION: ${NAC_VERSION:-dev}
     restart: unless-stopped
+    logging: *logs
     environment:
       NAC_SERVER_URL: ${NAC_SERVER_URL:?copy it from the panel}
       NAC_NODE_TOKEN: ${NAC_NODE_TOKEN:?copy it from the panel}

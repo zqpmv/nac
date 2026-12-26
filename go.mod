@@ -3,7 +3,7 @@ module github.com/zqpmv/nac
 go 1.27.0
 
 require (
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	golang.org/x/crypto v0.62.0
 	rsc.io/qr v0.2.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0

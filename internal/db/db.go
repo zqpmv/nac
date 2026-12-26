@@ -71,6 +71,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			return fmt.Errorf("database schema version %d is newer than this program supports (%d)", current, len(all))
 		}
 		for _, m := range all[current:] {
+			slog.Info("applying migration", "name", m.name)
 			if _, err := tx.Exec(ctx, m.sql); err != nil {
 				return fmt.Errorf("migration %s: %w", m.name, err)
 			}

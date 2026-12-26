@@ -1,9 +1,15 @@
 name: nac
 
+# Без ограничения журналы контейнеров со временем заняли бы весь диск.
+x-logs: &logs
+  driver: json-file
+  options: {max-size: 50m, max-file: "5"}
+
 services:
   postgres:
     image: postgres:18-alpine
     restart: unless-stopped
+    logging: *logs
     environment:
       POSTGRES_USER: nac
       POSTGRES_DB: nac
@@ -18,6 +24,9 @@ services:
       timeout: 3s
       start_period: 30s
       start_interval: 1s
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID] # образ запускается от root и сам переходит на postgres
+    security_opt: ["no-new-privileges:true"]
 
   nac:
     build:
@@ -26,6 +35,7 @@ services:
       args:
         VERSION: ${NAC_VERSION:-dev}
     restart: unless-stopped
+    logging: *logs
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,6 +65,7 @@ services:
       args:
         VERSION: ${NAC_VERSION:-dev}
     restart: unless-stopped
+    logging: *logs
     depends_on:
       nac:
         condition: service_healthy
@@ -76,6 +87,7 @@ services:
   backup:
     image: postgres:18-alpine
     restart: unless-stopped
+    logging: *logs
     init: true
     stop_grace_period: 2s
     depends_on:

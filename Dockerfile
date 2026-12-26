@@ -21,6 +21,7 @@ RUN adduser -D -u 10001 nac && install -d -o nac -g nac -m 700 /run/nac-token
 COPY --from=build /nac /usr/local/bin/nac
 USER nac
 EXPOSE 8080 8443
-HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --start-interval=1s CMD ["nac", "healthcheck"]
+# Обновление базы с долгой историей может идти несколько минут.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30m --start-interval=1s CMD ["nac", "healthcheck"]
 ENTRYPOINT ["nac"]
 CMD ["serve"]

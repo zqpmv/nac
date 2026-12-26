@@ -288,6 +288,12 @@ func queueEvent(batch *pgx.Batch, nodeID int64, e Event) {
 		ON CONFLICT (event_id) DO NOTHING`,
 		e.ID, nodeID, e.At, e.Accepted, e.Observed, method, clean(e.Identity), mac,
 		e.DeviceID, e.PolicyID, sw, clean(e.Port), e.VLAN, clean(e.Reason))
+	if e.Accepted && mac != nil && sw != nil {
+		// Коммутатор переспросил во время сеанса: устройство или VLAN могли стать другими.
+		batch.Queue(`UPDATE sessions SET device_id = (SELECT id FROM devices WHERE id = $3), vlan_id = nullif($4, 0)
+			WHERE switch_address = $1 AND mac = $2::text::macaddr AND ended_at IS NULL AND started_at <= $5
+				AND (coalesce(device_id, 0), coalesce(vlan_id, 0)) <> ($3, $4)`, sw, mac, e.DeviceID, e.VLAN, e.At)
+	}
 }
 
 // clean убирает из присланной по сети строки то, что PostgreSQL не примет, и ограничивает длину.

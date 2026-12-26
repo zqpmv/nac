@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"testing"
 	"time"
@@ -114,5 +115,88 @@ func TestDisconnectRequests(t *testing.T) {
 		if list[i].Result != want {
 			t.Errorf("%d: got %+v, want %s", i, list[i], want)
 		}
+	}
+}
+
+func TestSessionDevice(t *testing.T) {
+	s, ctx := testStore(t), context.Background()
+	if _, err := s.AddNode(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	const mac = "00:e0:fc:00:00:01"
+	id, err := s.CreateDevice(ctx, CLI, Device{Method: "mac", Name: "printer", MAC: mac, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, now, events := netip.MustParseAddr("192.0.2.1"), time.Now().Truncate(time.Second), 0
+	login := func(ago time.Duration, device int64, vlan int) Record {
+		events++
+		return Record{Event: &Event{ID: fmt.Sprintf("33333333-3333-4333-8333-%012d", events), At: now.Add(-ago), Accepted: vlan != 0, Method: "mac",
+			Identity: mac, MAC: mac, DeviceID: device, Switch: address, VLAN: vlan, Reason: "allowed"}}
+	}
+	account := func(ago time.Duration, status string) Record {
+		return Record{Session: &SessionUpdate{At: now.Add(-ago), Status: status, Switch: address, ID: "s1", MAC: mac}}
+	}
+	check := func(name string, wantDevice int64, wantVLAN int, records ...Record) {
+		t.Helper()
+		if err := s.SaveRecords(ctx, 1, records); err != nil {
+			t.Fatal(err)
+		}
+		list, _, err := s.DeviceSessions(ctx, SessionFilter{})
+		if err != nil || len(list) != 1 || list[0].DeviceID != wantDevice || list[0].VLAN != wantVLAN {
+			t.Fatalf("%s: got %+v, %v, want device %d in VLAN %d", name, list, err, wantDevice, wantVLAN)
+		}
+		if own, _, err := s.DeviceSessions(ctx, SessionFilter{DeviceID: id}); err != nil || len(own) != int(wantDevice/id) {
+			t.Fatalf("%s: sessions of the device: %+v, %v", name, own, err)
+		}
+	}
+	check("quarantine", 0, 99, login(9*time.Minute, 0, 99), account(9*time.Minute, StatusStart))
+	check("became known", id, 20, login(8*time.Minute, id, 20))
+	check("moved to another VLAN", id, 30, login(7*time.Minute, id, 30))
+	check("a denial does not change the session", id, 30, login(6*time.Minute, id, 0))
+	s.exec(t, "DELETE FROM auth_events")
+	check("history was cleaned up", id, 30, account(5*time.Minute, StatusUpdate))
+}
+
+// Поиск строит разные запросы, поэтому каждое сочетание условий должно выполняться.
+func TestSearch(t *testing.T) {
+	s, ctx := testStore(t), context.Background()
+	if _, err := s.AddNode(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	address, at := netip.MustParseAddr("192.0.2.1"), time.Now()
+	if _, err := s.CreateSwitch(ctx, CLI, Switch{Name: "Floor-2", Address: address, Enabled: true, Platform: PlatformOther}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateDevice(ctx, CLI, Device{Method: "mac", Name: "100% printer", MAC: "00e0fc000001", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveRecords(ctx, 1, []Record{
+		{Event: &Event{ID: "33333333-3333-4333-8333-000000000001", At: at, Accepted: true, Method: "mac", Identity: "00e0fc000001", MAC: "00e0fc000001", DeviceID: 1, Switch: address, VLAN: 20, Reason: "allowed"}},
+		{Session: &SessionUpdate{At: at, Status: StatusStart, Switch: address, ID: "s1", MAC: "00e0fc000001", Identity: "00e0fc000001", IP: "10.0.0.7"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		search                    string
+		devices, sessions, events int
+	}{
+		{"", 1, 1, 1}, {"PRINTER", 1, 1, 1}, {"0%", 1, 1, 1}, {"1%p", 0, 0, 0}, {"E0-FC-00", 1, 1, 1}, {"floor", 0, 1, 1}, {"10.0.0.7", 0, 1, 0}, {"?", 0, 0, 0},
+	} {
+		devices, total, err := s.Devices(ctx, DeviceFilter{Search: tt.search})
+		if err != nil || len(devices) != tt.devices || total != tt.devices {
+			t.Errorf("devices %q: got %d of %d, %v, want %d", tt.search, len(devices), total, err, tt.devices)
+		}
+		if list, _, err := s.DeviceSessions(ctx, SessionFilter{Search: tt.search, Before: 100}); err != nil || len(list) != tt.sessions {
+			t.Errorf("sessions %q: got %d, %v, want %d", tt.search, len(list), err, tt.sessions)
+		}
+		for result, want := range map[string]int{"": tt.events, "accepted": tt.events, "denied": 0, "observed": 0} {
+			if list, _, err := s.History(ctx, HistoryFilter{Search: tt.search, Result: result, Before: 100}); err != nil || len(list) != want {
+				t.Errorf("history %q %q: got %d, %v, want %d", tt.search, result, len(list), err, want)
+			}
+		}
+	}
+	if list, _, err := s.Devices(ctx, DeviceFilter{Search: "printer", GroupID: 5}); err != nil || len(list) != 0 {
+		t.Errorf("devices of another group: %+v, %v", list, err)
 	}
 }

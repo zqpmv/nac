@@ -38,3 +38,60 @@ func TestLastOwnerStays(t *testing.T) {
 		t.Fatalf("got %+v, %v", list, err)
 	}
 }
+
+// Одновременные попытки не должны проскочить мимо паузы, пока ни одна из них ещё не закончилась.
+func TestParallelGuessing(t *testing.T) {
+	s, ctx, address := testStore(t), context.Background(), netip.MustParseAddr("192.0.2.9")
+	const password = "correct horse battery"
+	if err := s.CreateFirstOwner(ctx, address, s.SetupCode(), "boss", password); err != nil {
+		t.Fatal(err)
+	}
+	// Верный пароль счётчик не меняет, сколько бы раз им ни вошли.
+	var token string
+	for range 7 {
+		var err error
+		if token, err = s.Login(ctx, address, "", "boss", password); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ses, err := s.Session(ctx, token, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PendingTOTP(ctx, ses.ID); err != nil {
+		t.Fatal(err)
+	}
+	guess := func(name string, address netip.Addr, try func(netip.Addr) error, wrong UserError) {
+		t.Helper()
+		errc := make(chan error, 40)
+		for range cap(errc) {
+			go func() { errc <- try(address) }()
+		}
+		checked := 0
+		for range cap(errc) {
+			switch err := <-errc; {
+			case errors.Is(err, wrong):
+				checked++
+			case !errors.Is(err, UserError("too_many_attempts")):
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if checked != 5 {
+			t.Errorf("%s: %d guesses were checked, want 5", name, checked)
+		}
+	}
+	guess("code", address, func(a netip.Addr) error {
+		_, _, err := s.Verify(ctx, ses, a, "", "000000")
+		return err
+	}, "bad_code")
+	guess("password", netip.MustParseAddr("192.0.2.10"), func(a netip.Addr) error {
+		_, err := s.Login(ctx, a, "", "boss", "wrong")
+		return err
+	}, "bad_login")
+	if _, err := s.Login(ctx, address, "", "boss", password); !errors.Is(err, UserError("too_many_attempts")) {
+		t.Errorf("the pause is over: %v", err)
+	}
+	if _, err := s.Login(ctx, netip.MustParseAddr("192.0.2.11"), "", "boss", password); err != nil {
+		t.Errorf("login from another address: %v", err)
+	}
+}

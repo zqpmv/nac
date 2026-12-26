@@ -1,0 +1,34 @@
+# Ищет в образах уязвимости, для которых уже есть исправление. Новые находят и без изменений в коде, поэтому раз в неделю.
+name: Images
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: [Dockerfile, "compose*.yml", go.mod, .github/workflows/images.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [server, node, postgres]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ "$TARGET" = postgres ]; then docker pull -q postgres:18-alpine && docker tag postgres:18-alpine scan
+          else docker build --pull -q --target "$TARGET" -t scan .; fi
+          docker save scan -o "$RUNNER_TEMP/scan.tar" && chmod a+r "$RUNNER_TEMP/scan.tar"
+      - name: scan
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/scan.tar:/scan.tar:ro" anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
+            docker-archive:/scan.tar --only-fixed --fail-on high

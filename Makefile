@@ -1,4 +1,4 @@
-.PHONY: up down logs test stand check backup restore
+.PHONY: up update down logs test stand load check backup restore
 
 TEST_DB_PORT ?= 55432
 
@@ -8,6 +8,11 @@ up: ## собрать и запустить стенд, дождаться го�
 	@code=$$(docker compose exec -T nac nac setup-code); \
 	port=$$(sed -n 's/^NAC_HTTPS_PORT=//p' .env); \
 	echo "https://localhost:$$port$${code:+  setup code: $$code}"
+
+update: backup ## обновить: копия базы, свежие базовые образы, новая версия
+	docker compose build --pull
+	docker compose pull --ignore-buildable
+	$(MAKE) up
 
 down: ## остановить стенд, данные сохраняются
 	docker compose down
@@ -33,3 +38,6 @@ test: check ## все тесты на временной базе в Docker
 
 stand: ## сквозная проверка с настоящим FreeRADIUS и клиентом 802.1X, коммутатор не нужен
 	./test/stand.sh
+
+load: ## нагрузочная проверка на 50 000 устройств, занимает несколько минут
+	./test/load.sh
