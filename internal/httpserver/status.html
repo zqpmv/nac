@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{t .Lang "app.title"}}</title>
+<style>
+:root { color-scheme: light dark; --line: light-dark(#d7dbdf, #353b41); --ok: light-dark(#11663b, #6fd39b); --fail: light-dark(#a8261c, #ff9a8f); }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 24px; }
+h1 { font-size: 22px; margin: 0; }
+nav a { margin-left: 12px; }
+nav a[aria-current] { color: inherit; font-weight: 600; text-decoration: none; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 0 24px; margin: 24px 0; }
+dt, dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--line); }
+.ok { color: var(--ok); } .fail { color: var(--fail); }
+</style>
+</head>
+<body>
+<header>
+<h1>{{t .Lang "app.title"}}</h1>
+<nav aria-label="{{t .Lang "language.switch"}}">
+<a href="?lang=ru" lang="ru"{{if eq .Lang "ru"}} aria-current="true"{{end}}>Русский</a>
+<a href="?lang=en" lang="en"{{if eq .Lang "en"}} aria-current="true"{{end}}>English</a>
+</nav>
+</header>
+<main>
+<dl>
+<dt>{{t .Lang "status.server"}}</dt><dd class="ok">{{t .Lang "status.server.ok"}}</dd>
+<dt>{{t .Lang "status.database"}}</dt>
+{{if .DatabaseOK}}<dd class="ok">{{t .Lang "status.database.ok"}}</dd>{{else}}<dd class="fail">{{t .Lang "status.database.fail"}}</dd>{{end}}
+<dt>{{t .Lang "status.version"}}</dt><dd>{{.Version}}</dd>
+</dl>
+</main>
+</body>
+</html>

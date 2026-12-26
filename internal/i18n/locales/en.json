@@ -1,0 +1,10 @@
+{
+  "app.title": "Network access control",
+  "language.switch": "Language",
+  "status.database": "Database",
+  "status.database.ok": "running",
+  "status.database.fail": "unavailable",
+  "status.server": "Server",
+  "status.server.ok": "running",
+  "status.version": "Version"
+}
