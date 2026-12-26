@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"encoding/hex"
+	"net"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -23,11 +25,95 @@ func (s *server) overview(r *request) error {
 	if err != nil {
 		return err
 	}
-	return r.render("overview", "page.overview", struct {
-		store.Overview
-		Settings store.Settings
+	return r.render("overview", "page.overview", overviewPage{data, settings, time.Now()})
+}
+
+type overviewPage struct {
+	store.Overview
+	Settings store.Settings
+	Now      time.Time
+}
+
+// bar описывает столбец графика. Высоты в процентах, отсчёт сверху, как в SVG.
+type bar struct {
+	store.HourCount
+	AcceptedY, AcceptedH, ObservedY, ObservedH, DeniedY, DeniedH float64
+	Labeled                                                      bool // под столбцом подписан час
+}
+
+// Peak возвращает верх шкалы: круглое число не меньше самого высокого столбца.
+func (o overviewPage) Peak() int {
+	top := 0
+	for _, h := range o.Hours {
+		top = max(top, h.Total())
+	}
+	for step := 1; ; step *= 10 {
+		for _, n := range []int{2, 4, 10} {
+			if n*step >= top {
+				return n * step
+			}
+		}
+	}
+}
+
+func (o overviewPage) Middle() int { return o.Peak() / 2 }
+
+func (o overviewPage) Bars() []bar {
+	peak := float64(o.Peak())
+	out := make([]bar, len(o.Hours))
+	for i, h := range o.Hours {
+		b := bar{HourCount: h, Labeled: (len(o.Hours)-1-i)%6 == 0}
+		b.AcceptedH, b.ObservedH, b.DeniedH = float64(h.Accepted)/peak*100, float64(h.Observed)/peak*100, float64(h.Denied)/peak*100
+		b.AcceptedY = 100 - b.AcceptedH
+		b.ObservedY = b.AcceptedY - b.ObservedH
+		b.DeniedY = b.ObservedY - b.DeniedH
+		out[i] = b
+	}
+	return out
+}
+
+// ---------- Поиск ----------
+
+// search отвечает на вопрос «что с этим устройством»: показывает его карточку, сеанс и последние входы.
+func (s *server) search(r *request) error {
+	const limit = 10
+	var data struct {
+		Query    string
+		MAC      string // запрос целиком похож на MAC-адрес
+		Devices  []store.Device
+		Total    int
+		Sessions []store.ActiveSession
+		Events   []store.HistoryEvent
 		Now      time.Time
-	}{data, settings, time.Now()})
+	}
+	data.Query, data.Now = strings.TrimSpace(r.FormValue("q")), time.Now()
+	if data.Query == "" {
+		return r.render("search", "page.search", data)
+	}
+	data.MAC = parseMAC(data.Query)
+	var err error
+	if data.Devices, data.Total, err = s.store.Devices(r.Context(), store.DeviceFilter{Search: data.Query}); err != nil {
+		return err
+	}
+	if data.Sessions, _, err = s.store.DeviceSessions(r.Context(), store.SessionFilter{Search: data.Query}); err != nil {
+		return err
+	}
+	if data.Events, _, err = s.store.History(r.Context(), store.HistoryFilter{Search: data.Query}); err != nil {
+		return err
+	}
+	data.Devices = data.Devices[:min(limit, len(data.Devices))]
+	data.Sessions = data.Sessions[:min(limit, len(data.Sessions))]
+	data.Events = data.Events[:min(limit, len(data.Events))]
+	return r.render("search", "page.search", data)
+}
+
+// parseMAC понимает любые разделители: их по-разному пишут коммутаторы и наклейки.
+func parseMAC(v string) string {
+	b, err := hex.DecodeString(strings.NewReplacer(":", "", "-", "", ".", "").Replace(v))
+	if err != nil || len(b) != 6 {
+		return ""
+	}
+	return net.HardwareAddr(b).String()
 }
 
 // ---------- Устройства ----------
@@ -68,15 +154,28 @@ type devicePage struct {
 	Device  store.Device
 	Expires string // значение поля datetime-local
 	Groups  []store.Group
+	Session *store.ActiveSession // nil: не в сети
+	Events  []store.HistoryEvent
+	Now     time.Time
 }
 
 func (s *server) devicePage(r *request, d store.Device) (devicePage, error) {
-	out := devicePage{Device: d}
+	out := devicePage{Device: d, Now: time.Now()}
 	if d.ExpiresAt != nil {
 		out.Expires = d.ExpiresAt.In(s.location).Format(localTime)
 	}
 	var err error
-	out.Groups, err = s.store.Groups(r.Context())
+	if out.Groups, err = s.store.Groups(r.Context()); err != nil || d.ID == 0 {
+		return out, err
+	}
+	sessions, _, err := s.store.DeviceSessions(r.Context(), store.SessionFilter{DeviceID: d.ID})
+	if err != nil {
+		return out, err
+	}
+	if len(sessions) > 0 {
+		out.Session = &sessions[0]
+	}
+	out.Events, err = s.store.DeviceHistory(r.Context(), d.ID, 10)
 	return out, err
 }
 
@@ -275,7 +374,14 @@ func (s *server) policies(r *request) error {
 	if err != nil {
 		return err
 	}
-	return r.render("policies", "page.policies", list)
+	settings, err := s.store.Settings(r.Context())
+	if err != nil {
+		return err
+	}
+	return r.render("policies", "page.policies", struct {
+		List     []store.Policy
+		Settings store.Settings
+	}{list, settings})
 }
 
 type policyPage struct {
@@ -452,7 +558,7 @@ func (s *server) networkSwitch(r *request) error {
 	case "save":
 		data.Address = r.FormValue("address")
 		data.Switch, err = switchForm(r)
-		data.Switch.ID = id
+		data.Switch.ID, data.Switch.LastSeen = id, sw.LastSeen
 		if err == nil {
 			if err = s.store.UpdateSwitch(r.Context(), r.actor(), data.Switch, r.FormValue("secret")); err == nil {
 				return r.redirect(r.URL.Path + "?saved")

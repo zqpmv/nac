@@ -1,5 +1,5 @@
-{{define "content"}}{{template "settings-tabs" .}}
-{{with .Data.Token}}<section><h2>{{$.T "nodes.install"}}</h2>
+{{define "content"}}
+{{with .Data.Token}}<section class="panel"><h2>{{$.T "nodes.install"}}</h2>
 <p class="alert">{{$.T "nodes.token_once"}}</p>
 <p>{{$.T "nodes.install_env"}}</p>
 <pre class="select">NAC_SERVER_URL=https://{{with $.Data.Address}}{{.}}{{else}}{{$.T "nodes.server_address"}}{{end}}:8443
@@ -16,6 +16,6 @@ NAC_NODE_TOKEN={{.}}</pre>
   <input name="name" required maxlength="100" placeholder="{{.T "field.name"}}" aria-label="{{.T "field.name"}}"><button>{{.T "nodes.add"}}</button></form>{{end}}</section>
 <section><h2>{{.T "backups.title"}}</h2><p>{{.T "backups.intro"}}</p>
 {{if .Data.Backups}}<div class="table"><table><thead><tr><th>{{.T "field.time"}}</th><th>{{.T "backups.file"}}</th><th>{{.T "backups.size"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
-<tbody>{{range .Data.Backups}}<tr><td>{{$.Time .At}}</td><td>{{.File}}</td><td>{{if .Size}}{{$.Bytes .Size}}{{end}}</td><td>{{if .Error}}<span class="tag bad">{{$.T "backups.failed"}}</span> {{.Error}}{{else}}<span class="tag ok">{{$.T "disconnect_result.ok"}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
+<tbody>{{range .Data.Backups}}<tr><td class="num">{{$.Time .At}}</td><td data-l="{{$.T "backups.file"}}"><code>{{.File}}</code></td><td data-l="{{$.T "backups.size"}}" class="num">{{if .Size}}{{$.Bytes .Size}}{{end}}</td><td data-l="{{$.T "policies.result"}}">{{if .Error}}<span class="tag bad">{{$.T "backups.failed"}}</span> {{.Error}}{{else}}<span class="tag ok">{{$.T "disconnect_result.ok"}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p class="empty">{{.T "backups.empty"}}</p>{{end}}</section>
 {{end}}

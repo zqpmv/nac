@@ -151,6 +151,9 @@ func TestSignIn(t *testing.T) {
 	b.want(422, "/setup", "не совпали", "/setup", "code", p.store.SetupCode(), "login", "boss", "password", password, "repeat", "x")
 
 	owner, codes := p.owner()
+	if _, _, body := owner.get("/"); !containsAll(body, []string{"Первые шаги", `<li><a href="/switches/new">`}) {
+		t.Error("the overview does not show the first steps")
+	}
 	if len(codes) != 10 {
 		t.Fatalf("recovery codes: %v", codes)
 	}
@@ -294,6 +297,25 @@ func TestHistoryAndUnknownDevices(t *testing.T) {
 			t.Errorf("%s: %d, want %v\n%s", path, code, want, body)
 		}
 	}
+	// Ссылки не должны наследовать цель автоматического обновления, поэтому внутри его элемента пусто.
+	for _, path := range []string{"/", "/history", "/sessions", "/settings/notifications"} {
+		if _, _, body := b.get(path); !regexp.MustCompile(`<div hidden hx-get="[^>]+></div>`).MatchString(body) || strings.Count(body, "hx-target") != 1 {
+			t.Errorf("%s: wrong automatic refresh", path)
+		}
+	}
+	// Поиск и карточка объясняют отказ и подсказывают, что делать.
+	for path, want := range map[string][]string{
+		"/search":                     {"Введите имя, MAC или IP"},
+		"/search?q=nothing":           {"Ничего не найдено"},
+		"/search?q=00E0.FC00.0002":    {"Если оно ваше, заведите его", "/devices/new?method=mac&amp;mac=00%3ae0%3afc%3a00%3a00%3a02"},
+		"/search?q=printer":           {`href="/devices/1"`, "Последняя попытка"},
+		"/devices/1":                  {"Не в сети", "GigabitEthernet0/0/1"},
+		"/history?result=denied&q=00": {`href="/search?q=00%3ae0%3afc%3a00%3a00%3a02"`},
+	} {
+		if code, _, body := b.get(path); code != 200 || !containsAll(body, want) {
+			t.Errorf("%s: %d, want %v\n%s", path, code, want, body)
+		}
+	}
 	if _, _, body := b.get("/"); strings.Contains(body, "00:e0:fc:00:00:01") {
 		t.Error("known device is listed as unknown")
 	}
@@ -313,6 +335,9 @@ func TestSessionsAndSwitchSetup(t *testing.T) {
 	}
 	if _, _, body := b.get("/sessions"); !containsAll(body, []string{"00:e0:fc:00:00:01", "10.0.0.7", "GE1/0/5", "5.0 МБ", "Перезапустить порт"}) {
 		t.Errorf("sessions:\n%s", body)
+	}
+	if _, _, body := b.get("/search?q=10.0.0.7"); !strings.Contains(body, "GE1/0/5") {
+		t.Error("search by IP does not show the session")
 	}
 	b.want(200, "/sessions", "ожидает", "/sessions", "id", "1", "action", "bounce")
 	b.want(422, "/sessions", "уже закончился", "/sessions", "id", "404", "action", "disconnect")
@@ -471,7 +496,7 @@ func TestRoles(t *testing.T) {
 	owner.want(200, "/policies", "", "/policies/new", "name", "deny", "vlan", "deny")
 	owner.want(200, "/devices/1", "", "/devices/new", "method", "mac", "mac", "00:e0:fc:12:34:56")
 
-	pages := strings.Fields("/ /devices /devices/1 /devices/new /devices/import /devices/export /groups /policies /policies/1 /policies/new " +
+	pages := strings.Fields("/ /search /devices /devices/1 /devices/new /devices/import /devices/export /groups /policies /policies/1 /policies/new " +
 		"/switches /switches/1 /switches/new /switches/1/setup /sessions /settings /settings/notifications /settings/nodes /history /audit /admins /profile /ca.crt")
 	denied := map[store.Role]string{
 		store.RoleOwner:    "",
@@ -545,5 +570,18 @@ func TestHealth(t *testing.T) {
 		if code, _, body := p.browser().get(path); code != 200 || body != "ok\n" {
 			t.Errorf("%s: %d %s", path, code, body)
 		}
+	}
+}
+
+func TestChartScale(t *testing.T) {
+	for top, want := range map[int]int{0: 2, 1: 2, 3: 4, 5: 10, 10: 10, 11: 20, 39: 40, 101: 200} {
+		o := overviewPage{Overview: store.Overview{Hours: []store.HourCount{{Accepted: top}, {}}}}
+		if got := o.Peak(); got != want {
+			t.Errorf("%d: got %d, want %d", top, got, want)
+		}
+	}
+	b := overviewPage{Overview: store.Overview{Hours: []store.HourCount{{Accepted: 5, Observed: 2, Denied: 3}}}}.Bars()[0]
+	if b.AcceptedY != 50 || b.ObservedY != 30 || b.DeniedY != 0 {
+		t.Errorf("wrong stack: %+v", b)
 	}
 }

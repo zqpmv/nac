@@ -5,8 +5,8 @@
 certificate,pc-01,,staff,,true,
 mac,printer-2,00:e0:fc:12:34:56,printers,,true,2027-01-31T18:00:00+02:00</pre>
 <p class="hint">{{.T "import.hint"}}</p>
-<form method="post" action="/devices/import" enctype="multipart/form-data" class="fields">
+<section class="panel"><form method="post" action="/devices/import" enctype="multipart/form-data" class="fields">
   <label>{{.T "import.file"}}<input type="file" name="file" accept=".csv,text/csv" required></label>
   <button>{{.T "import.submit"}}</button>
-</form>
+</form></section>
 {{end}}

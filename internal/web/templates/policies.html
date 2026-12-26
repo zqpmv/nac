@@ -1,15 +1,20 @@
+{{define "actions"}}{{if .CanConfig}}<a class="button" href="/policies/new">{{.T "policies.add"}}</a>{{end}}{{end}}
 {{define "content"}}
 <p>{{.T "policies.intro"}}</p>
-{{if .Data}}<div class="table"><table>
-<thead><tr>{{if .CanConfig}}<th>{{.T "policies.order"}}</th>{{end}}<th>{{.T "field.name"}}</th><th>{{.T "policies.who"}}</th><th>{{.T "policies.where"}}</th><th>{{.T "policies.when"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
-<tbody>{{range .Data}}<tr{{if not .Enabled}} class="off"{{end}}>
-  {{if $.CanConfig}}<td><form method="post" action="/policies" class="inline"><input type="hidden" name="id" value="{{.ID}}">
-    <button class="plain" name="action" value="up" aria-label="{{$.T "policies.up" .Name}}">↑</button><button class="plain" name="action" value="down" aria-label="{{$.T "policies.down" .Name}}">↓</button></form></td>{{end}}
-  <td><a href="/policies/{{.ID}}">{{.Name}}</a>{{if not .Enabled}} <span class="tag">{{$.T "state.disabled"}}</span>{{end}}</td>
-  <td>{{with .GroupName}}{{.}}{{else}}{{$.T "policies.any_group"}}{{end}}</td>
-  <td>{{with .SwitchName}}{{.}}{{else}}{{$.T "policies.any_switch"}}{{end}}{{with .Port}}, {{.}}{{end}}</td>
-  <td>{{range $i, $d := .Weekdays}}{{if $i}}, {{end}}{{$.T (print "weekday." $d)}}{{end}}{{if .From}}{{if .Weekdays}}, {{end}}{{.From}}–{{.To}}{{else if not .Weekdays}}{{$.T "policies.always"}}{{end}}</td>
-  <td>{{if .VLAN}}<span class="tag ok">VLAN {{.VLAN}} {{.VLANName}}</span>{{else}}<span class="tag bad">{{$.T "policies.deny"}}</span>{{end}}</td>
-</tr>{{end}}</tbody></table></div>{{else}}<p class="empty">{{.T "policies.empty"}}</p>{{end}}
-{{if .CanConfig}}<p><a class="button" href="/policies/new">{{.T "policies.add"}}</a></p>{{end}}
+<div class="table"><table>
+<thead><tr><th>{{.T "policies.order"}}</th><th>{{.T "field.name"}}</th><th>{{.T "policies.who"}}</th><th>{{.T "policies.where"}}</th><th>{{.T "policies.when"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
+<tbody>{{range $n, $p := .Data.List}}<tr{{if not .Enabled}} class="off"{{end}}>
+  <td class="order"><span class="num">{{$.Add $n 1}}</span>{{if $.CanConfig}}<form method="post" action="/policies"><input type="hidden" name="id" value="{{.ID}}">
+    <button class="plain" name="action" value="up" aria-label="{{$.T "policies.up" .Name}}"{{if not $n}} disabled{{end}}>↑</button><button class="plain" name="action" value="down" aria-label="{{$.T "policies.down" .Name}}"{{if eq ($.Add $n 1) (len $.Data.List)}} disabled{{end}}>↓</button></form>{{end}}</td>
+  <td data-l="{{$.T "field.name"}}"><a href="/policies/{{.ID}}"><b>{{.Name}}</b></a>{{if not .Enabled}} <span class="tag">{{$.T "state.disabled"}}</span>{{end}}</td>
+  <td data-l="{{$.T "policies.who"}}">{{with .GroupName}}{{.}}{{else}}{{$.T "policies.any_group"}}{{end}}</td>
+  <td data-l="{{$.T "policies.where"}}">{{with .SwitchName}}{{.}}{{else}}{{$.T "policies.any_switch"}}{{end}}{{with .Port}} <code>{{.}}</code>{{end}}</td>
+  <td data-l="{{$.T "policies.when"}}">{{range $i, $d := .Weekdays}}{{if $i}}, {{end}}{{$.T (print "weekday." $d)}}{{end}}{{if .From}}{{if .Weekdays}}, {{end}}{{.From}}–{{.To}}{{else if not .Weekdays}}{{$.T "policies.always"}}{{end}}</td>
+  <td data-l="{{$.T "policies.result"}}">{{if .VLAN}}<span class="tag ok">VLAN {{.VLAN}} {{.VLANName}}</span>{{else}}<span class="tag bad">{{$.T "policies.deny"}}</span>{{end}}</td>
+</tr>{{end}}
+{{with .Data.Settings}}
+<tr class="rest"><td></td><td colspan="4">{{$.T "policies.rest"}}</td><td>{{if .ObserveVLAN}}<span class="tag warn">VLAN {{.ObserveVLAN}}, {{$.T "result.observed"}}</span>{{else}}<span class="tag bad">{{$.T "policies.deny"}}</span>{{end}}</td></tr>
+<tr class="rest"><td></td><td colspan="4">{{$.T "policies.unknown"}}</td><td>{{if .QuarantineVLAN}}<span class="tag warn">VLAN {{.QuarantineVLAN}}, {{$.T "policies.quarantine"}}</span>{{else if .ObserveVLAN}}<span class="tag warn">VLAN {{.ObserveVLAN}}, {{$.T "result.observed"}}</span>{{else}}<span class="tag bad">{{$.T "policies.deny"}}</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>
+{{if not .Data.List}}<p class="empty">{{.T "policies.empty"}}</p>{{end}}
 {{end}}

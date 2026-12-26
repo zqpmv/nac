@@ -4,44 +4,93 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"historyCacheSize":0,"selfRequestsOnly":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
-<title>{{.T .Title}} · NAC</title>
+<title>{{block "heading" .}}{{.T .Title}}{{end}} · NAC</title>
 <link rel="stylesheet" href="/static/app.css?v={{.Version}}">
 <script src="/static/htmx.min.js?v={{.Version}}" defer></script>
 </head>
-<body hx-boost="true">
+<body hx-boost="true"{{if .CanView}} class="app"{{end}}>
 {{if .CanView}}
+<a class="skip" href="#main" hx-boost="false">{{.T "nav.skip"}}</a>
+<input type="checkbox" id="menu" aria-label="{{.T "nav.menu"}}">
 <header>
+  <label class="burger" for="menu" title="{{.T "nav.menu"}}">{{icon "menu"}}</label>
   <a class="brand" href="/">NAC</a>
+  <form class="find" method="get" action="/search" role="search">{{icon "search"}}<input type="search" name="q" placeholder="{{.T "search.placeholder"}}" aria-label="{{.T "search.placeholder"}}" autocomplete="off" autocapitalize="none" spellcheck="false"></form>
+  {{with .Health}}<a class="health" href="/settings/nodes" title="{{$.T "nav.health"}}"><span class="dot {{if .OK}}ok{{else}}bad{{end}}"></span>RADIUS <b>{{.Online}}/{{.Total}}</b></a>{{end}}
+</header>
+<aside>
   <nav aria-label="{{.T "nav.main"}}">
-    {{template "nav" (link . "/" "page.overview")}}
-    {{template "nav" (link . "/devices" "page.devices")}}
-    {{template "nav" (link . "/sessions" "page.sessions")}}
-    {{template "nav" (link . "/groups" "page.groups")}}
-    {{template "nav" (link . "/policies" "page.policies")}}
-    {{template "nav" (link . "/switches" "page.switches")}}
-    {{template "nav" (link . "/history" "page.history")}}
-    {{if .CanAudit}}{{template "nav" (link . "/audit" "page.audit")}}{{end}}
-    {{template "nav" (link . "/settings" "page.settings")}}
-    {{if .CanAdmins}}{{template "nav" (link . "/admins" "page.admins")}}{{end}}
+    {{template "nav" (link . "/" "page.overview" "overview")}}
+    <p>{{.T "nav.monitoring"}}</p>
+    {{template "nav" (link . "/sessions" "page.sessions" "sessions")}}
+    {{template "nav" (link . "/history" "page.history" "history")}}
+    <p>{{.T "nav.access"}}</p>
+    {{template "nav" (link . "/devices" "page.devices" "devices")}}
+    {{template "nav" (link . "/groups" "page.groups" "groups")}}
+    {{template "nav" (link . "/policies" "page.policies" "policies")}}
+    <p>{{.T "nav.network"}}</p>
+    {{template "nav" (link . "/switches" "page.switches" "switches")}}
+    {{template "nav" (link . "/settings" "page.settings" "vlans")}}
+    {{template "nav" (link . "/settings/nodes" "page.nodes" "nodes")}}
+    <p>{{.T "nav.system"}}</p>
+    {{template "nav" (link . "/settings/notifications" "page.notifications" "alerts")}}
+    {{if .CanAdmins}}{{template "nav" (link . "/admins" "page.admins" "admins")}}{{end}}
+    {{if .CanAudit}}{{template "nav" (link . "/audit" "page.audit" "audit")}}{{end}}
   </nav>
   <div class="who">
-    <a href="/profile">{{.Admin.Login}}</a>
+    <a href="/profile"{{if eq .Path "/profile"}} aria-current="page"{{end}}><b>{{.Admin.Login}}</b><span>{{.T (print "role." .Admin.Role)}}</span></a>
     <form method="post" action="/logout"><button class="plain">{{.T "nav.logout"}}</button></form>
   </div>
-</header>
+</aside>
 {{end}}
-<main{{if not .CanView}} class="narrow"{{end}}>
-  <h1>{{.T .Title}}</h1>
+<main id="main"{{if not .CanView}} class="narrow"{{end}}>
+  {{if not .CanView}}<p class="brand">NAC</p>{{end}}
+  {{with .Parent}}<p class="crumbs"><a href="{{.Path}}">{{.Text}}</a> /</p>{{end}}
+  <div class="head"><h1>{{template "heading" .}}</h1><div class="actions">{{block "actions" .}}{{end}}</div></div>
   {{if .Error}}<p class="alert bad" role="alert">{{.Error}}</p>{{end}}
   {{if .Saved}}<p class="alert ok" role="status">{{.T "saved"}}</p>{{end}}
   {{template "content" .}}
 </main>
 </body>
 </html>
-{{define "nav"}}<a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}>{{.Text}}</a>{{end}}
+{{define "nav"}}<a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}>{{icon .Icon}}{{.Text}}</a>{{end}}
+{{/* Отдельный пустой элемент: ссылки и формы внутри блока иначе унаследуют его цель и заголовки. */}}
+{{define "refresh"}}<div hidden hx-get="{{.URL}}" hx-trigger="every {{.Seconds}}s" hx-select="#{{.ID}}" hx-target="#{{.ID}}" hx-swap="outerHTML" hx-push-url="false" hx-headers='{"X-Auto-Refresh":"1"}'></div>{{end}}
+{{define "languages"}}<p class="languages">{{range .Languages}}<a href="?lang={{.}}"{{if eq . $.Lang}} aria-current="true"{{end}} lang="{{.}}">{{$.T (print "language." .)}}</a>{{end}}</p>{{end}}
+
 {{define "disconnects"}}<div class="table"><table>
 <thead><tr><th>{{.T "field.time"}}</th><th>MAC</th><th>{{.T "field.switch"}}</th><th>{{.T "disconnects.what"}}</th><th>{{.T "disconnects.who"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
-<tbody>{{range .List}}<tr><td>{{$.Seconds .At}}</td><td><code>{{.MAC}}</code></td><td>{{.Switch}}</td><td>{{$.T (print "disconnects." .Kind)}}</td><td>{{with .Admin}}{{.}}{{else}}{{$.T "disconnects.auto"}}{{end}}</td>
-<td><span class="tag{{if eq .Result "ok"}} ok{{else if ne .Result "waiting"}} bad{{end}}">{{$.Result .Result}}</span></td></tr>{{end}}</tbody></table></div>{{end}}
-{{define "settings-tabs"}}<p class="tabs">{{template "nav" (tab . "/settings" "settings.network")}} {{template "nav" (tab . "/settings/notifications" "settings.notifications")}} {{template "nav" (tab . "/settings/nodes" "settings.nodes")}}</p>{{end}}
-{{define "languages"}}<p class="languages">{{range .Languages}}<a href="?lang={{.}}"{{if eq . $.Lang}} aria-current="true"{{end}} lang="{{.}}">{{$.T (print "language." .)}}</a>{{end}}</p>{{end}}
+<tbody>{{range .List}}<tr><td class="num">{{$.Seconds .At}}</td><td data-l="MAC"><code>{{.MAC}}</code></td><td data-l="{{$.T "field.switch"}}">{{.Switch}}</td><td data-l="{{$.T "disconnects.what"}}">{{$.T (print "disconnects." .Kind)}}</td><td data-l="{{$.T "disconnects.who"}}">{{with .Admin}}{{.}}{{else}}{{$.T "disconnects.auto"}}{{end}}</td>
+<td data-l="{{$.T "policies.result"}}"><span class="tag{{if eq .Result "ok"}} ok{{else if ne .Result "waiting"}} bad{{end}}">{{$.Result .Result}}</span></td></tr>{{end}}</tbody></table></div>{{end}}
+
+{{define "events"}}<div class="table log"><table>
+<thead><tr><th>{{.T "field.time"}}</th><th>{{.T "policies.result"}}</th><th>{{.T "field.device"}}</th><th>MAC</th><th>{{.T "history.place"}}</th><th>VLAN</th><th>{{.T "history.reason"}}</th></tr></thead>
+<tbody>{{range .List}}<tr{{if not .Accepted}} class="denied"{{end}}>
+  <td class="num">{{$.Seconds .At}}</td>
+  <td>{{if .Observed}}<span class="tag warn">{{$.T "result.observed"}}</span>{{else if .Accepted}}<span class="tag ok">{{$.T "result.accepted"}}</span>{{else}}<span class="tag bad">{{$.T "result.denied"}}</span>{{end}}</td>
+  <td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}">{{.DeviceName}}</a>{{else}}{{.Identity}}{{end}}</td>
+  <td><code>{{.MAC}}</code></td><td>{{.Switch}}{{with .Port}} <code>{{.}}</code>{{end}}</td><td class="num vlan">{{if .VLAN}}{{.VLAN}}{{end}}</td>
+  <td class="reason">{{if and .Accepted (not .Observed)}}{{$.Code "reason." .Reason}}{{with .PolicyName}} ({{.}}){{end}}{{else}}<a href="/search?q={{or .MAC .Identity}}" title="{{$.T "history.explain"}}">{{$.Code "reason." .Reason}}</a>{{with .PolicyName}} ({{.}}){{end}}{{end}}</td>
+</tr>{{end}}</tbody></table></div>{{end}}
+
+{{define "devices-table"}}<div class="table"><table>
+<thead><tr><th>{{.T "field.name"}}</th><th>{{.T "field.state"}}</th><th>{{.T "field.group"}}</th><th>MAC</th><th>{{.T "field.method"}}</th></tr></thead>
+<tbody>{{range .List}}<tr{{if not .Enabled}} class="off"{{end}}>
+  <td><a href="/devices/{{.ID}}"><b>{{.Name}}</b></a>{{if .Note}}<br><span class="hint">{{.Note}}</span>{{end}}</td>
+  <td data-l="{{$.T "field.state"}}">{{template "device-state" (list $ .)}}</td>
+  <td data-l="{{$.T "field.group"}}">{{with .GroupName}}{{.}}{{else}}<span class="hint">{{$.T "device.no_group"}}</span>{{end}}</td>
+  <td data-l="MAC"><code>{{.MAC}}</code></td>
+  <td data-l="{{$.T "field.method"}}">{{$.T (print "method." .Method)}}{{if .CertExpires}} <span class="hint">{{$.T "state.until" ($.Date .CertExpires)}}</span>{{end}}</td>
+</tr>{{end}}</tbody></table></div>{{end}}
+
+{{define "device-state"}}{{$d := .List}}{{if not $d.Enabled}}<span class="tag bad">{{.T "devices.blocked"}}</span>
+{{else if .Past $d.ExpiresAt}}<span class="tag bad">{{.T "state.expired"}}</span>
+{{else if and (eq $d.Method "certificate") (not $d.CertExpires)}}<span class="tag warn">{{.T "devices.no_certificate"}}</span>
+{{else if .Past $d.CertExpires}}<span class="tag bad">{{.T "devices.certificate_expired"}}</span>
+{{else if $d.ExpiresAt}}<span class="tag">{{.T "state.until" (.Time $d.ExpiresAt)}}</span>
+{{else}}<span class="tag ok">{{.T "devices.allowed"}}</span>{{end}}{{end}}
+
+{{define "advice"}}{{$e := .List}}<div class="advice {{if $e.Observed}}warn{{else if $e.Accepted}}ok{{else}}bad{{end}}">
+  <p><b>{{if $e.Observed}}{{.T "history.observed"}}{{else if $e.Accepted}}{{.T "history.accepted"}}{{else}}{{.T "history.denied"}}{{end}}</b>: {{.Code "reason." $e.Reason}}{{with $e.PolicyName}} ({{.}}){{end}}</p>
+  <p class="hint">{{.Time $e.At}} · {{$e.Switch}}{{with $e.Port}} <code>{{.}}</code>{{end}}{{if $e.VLAN}} · VLAN {{$e.VLAN}}{{end}}</p>
+  {{with .Help $e.Reason}}<p>{{.}}</p>{{end}}</div>{{end}}

@@ -1,8 +1,8 @@
-{{define "content"}}{{template "settings-tabs" .}}
-<section><h2>{{.T "settings.vlans"}}</h2>
+{{define "content"}}
+<section><h2>{{.T "settings.vlans"}}</h2><p class="hint">{{.T "settings.vlans_about"}}</p>
 {{if .Data.VLANs}}<div class="table"><table>
 <thead><tr><th>{{.T "settings.vlan_number"}}</th><th>{{.T "field.name"}}</th>{{if .CanConfig}}<th></th>{{end}}</tr></thead>
-<tbody>{{range .Data.VLANs}}<tr><td>{{.ID}}</td><td>{{.Name}}</td>{{if $.CanConfig}}<td><form method="post" action="/settings" hx-confirm="{{$.T "settings.vlan_delete_confirm" .ID}}"><input type="hidden" name="action" value="vlan-delete"><input type="hidden" name="id" value="{{.ID}}"><button class="plain">{{$.T "action.delete"}}</button></form></td>{{end}}</tr>{{end}}</tbody>
+<tbody>{{range .Data.VLANs}}<tr><td class="num">{{.ID}}</td><td>{{.Name}}</td>{{if $.CanConfig}}<td class="do"><form method="post" action="/settings" hx-confirm="{{$.T "settings.vlan_delete_confirm" .ID}}"><input type="hidden" name="action" value="vlan-delete"><input type="hidden" name="id" value="{{.ID}}"><button class="plain">{{$.T "action.delete"}}</button></form></td>{{end}}</tr>{{end}}</tbody>
 </table></div>{{else}}<p class="empty">{{.T "settings.vlans_empty"}}</p>{{end}}
 {{if .CanConfig}}<form method="post" action="/settings" class="inline">
   <input type="hidden" name="action" value="vlan-create">
@@ -10,7 +10,7 @@
   <input name="name" required maxlength="100" placeholder="{{.T "field.name"}}" aria-label="{{.T "field.name"}}">
   <button>{{.T "action.add"}}</button>
 </form>{{end}}</section>
-<section><h2>{{.T "settings.access"}}</h2>
+<section class="panel"><h2>{{.T "settings.access"}}</h2>
 <form method="post" action="/settings" class="fields"><fieldset{{if not .CanConfig}} disabled{{end}}>
   <input type="hidden" name="action" value="save">
   <label>{{.T "settings.quarantine"}}<select name="quarantine"><option value="0">{{.T "settings.quarantine_off"}}</option>
@@ -23,7 +23,7 @@
   <p class="hint">{{.T "settings.auto_disconnect_hint"}}</p>
   {{if .CanConfig}}<button>{{.T "action.save"}}</button>{{end}}
 </fieldset></form></section>
-<section><h2>{{.T "settings.ca"}}</h2>
+<section class="panel"><h2>{{.T "settings.ca"}}</h2>
 <p>{{.T "settings.ca_intro"}}</p>
 <p>SHA-256<br><code class="secret">{{.Data.Fingerprint}}</code></p>
 <p><a href="/ca.crt" hx-boost="false">{{.T "settings.ca_download"}}</a></p></section>

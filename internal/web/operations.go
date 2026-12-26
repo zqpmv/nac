@@ -45,9 +45,9 @@ func (s *server) notifications(r *request) error {
 		return loadErr
 	}
 	if err != nil {
-		return r.invalid(err, "notifications", "page.settings", data)
+		return r.invalid(err, "notifications", "page.notifications", data)
 	}
-	return r.render("notifications", "page.settings", data)
+	return r.render("notifications", "page.notifications", data)
 }
 
 // nodes управляет узлами RADIUS и показывает резервные копии.
@@ -86,9 +86,9 @@ func (s *server) nodes(r *request) error {
 		return loadErr
 	}
 	if err != nil {
-		return r.invalid(err, "nodes", "page.settings", data)
+		return r.invalid(err, "nodes", "page.nodes", data)
 	}
-	return r.render("nodes", "page.settings", data)
+	return r.render("nodes", "page.nodes", data)
 }
 
 // metrics отдаёт показатели Prometheus. Без токена в настройках сервера страницы как будто нет.

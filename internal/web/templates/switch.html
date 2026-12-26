@@ -1,5 +1,10 @@
+{{define "heading"}}{{if .Data.Switch.ID}}{{.Data.Switch.Name}}{{else}}{{.T .Title}}{{end}}{{end}}
 {{define "content"}}
 {{$sw := .Data.Switch}}
+{{if $sw.ID}}<section class="panel facts"><p class="now"><span class="dot{{if and $sw.Enabled $sw.LastSeen}} ok{{end}}"></span><b>{{if not $sw.Enabled}}{{.T "switch.is_disabled"}}{{else if $sw.LastSeen}}{{.T "switch.seen" (.Time $sw.LastSeen)}}{{else}}{{.T "switch.never"}}{{end}}</b></p>
+{{if and $sw.Enabled (not $sw.LastSeen)}}<p>{{.T "switch.never_about"}}</p>{{end}}
+{{if and .CanConfig (ne $sw.Platform "other")}}<p>{{.T "switch.setup_intro"}}</p><p><a class="button{{if $sw.LastSeen}} secondary{{end}}" href="/switches/{{$sw.ID}}/setup">{{.T "switch.setup_open"}}</a></p>{{end}}</section>{{end}}
+<div class="split even"><section class="panel"><h2>{{.T "device.settings"}}</h2>
 <form method="post" action="{{.Path}}" class="fields"><fieldset{{if not .CanConfig}} disabled{{end}}>
   <input type="hidden" name="action" value="save">
   <label>{{.T "field.name"}}<input name="name" value="{{$sw.Name}}" required maxlength="100" autocomplete="off"></label>
@@ -15,14 +20,12 @@
   <label class="check"><input type="checkbox" name="enabled" value="1"{{if $sw.Enabled}} checked{{end}}> {{.T "switch.enabled"}}</label>
   {{if .CanConfig}}<button>{{.T "action.save"}}</button>{{end}}
 </fieldset></form>
-{{if and $sw.ID .CanConfig}}
-{{if ne $sw.Platform "other"}}<section><h2>{{.T "switch.setup"}}</h2><p>{{.T "switch.setup_intro"}}</p><p><a class="button" href="/switches/{{$sw.ID}}/setup">{{.T "switch.setup_open"}}</a></p></section>{{end}}
-<section><h2>{{.T "switch.reveal"}}</h2>
+</section>
+{{if and $sw.ID .CanConfig}}<section class="panel"><h2>{{.T "switch.reveal"}}</h2>
 {{if .Data.Secret}}<p><code class="secret">{{.Data.Secret}}</code></p>{{else}}
 <p>{{.T "switch.reveal_intro"}}</p>
-<form method="post" action="{{.Path}}"><input type="hidden" name="action" value="reveal"><button class="secondary">{{.T "switch.reveal_submit"}}</button></form>{{end}}</section>
-<section><h2>{{.T "switch.delete"}}</h2>
-<form method="post" action="{{.Path}}" hx-confirm="{{.T "switch.delete_confirm" $sw.Name}}"><input type="hidden" name="action" value="delete"><button class="danger">{{.T "action.delete"}}</button></form></section>
-{{end}}
-{{if .Data.Disconnects}}<section><h2>{{.T "sessions.requests"}}</h2>{{template "disconnects" (disconnects . .Data.Disconnects)}}</section>{{end}}
+<form method="post" action="{{.Path}}"><input type="hidden" name="action" value="reveal"><button class="secondary">{{.T "switch.reveal_submit"}}</button></form>{{end}}</section>{{end}}</div>
+{{if .Data.Disconnects}}<section><h2>{{.T "sessions.requests"}}</h2>{{template "disconnects" (list . .Data.Disconnects)}}</section>{{end}}
+{{if and $sw.ID .CanConfig}}<section class="danger"><h2>{{.T "switch.delete"}}</h2><p class="hint">{{.T "switch.delete_about"}}</p>
+<form method="post" action="{{.Path}}" hx-confirm="{{.T "switch.delete_confirm" $sw.Name}}"><input type="hidden" name="action" value="delete"><button class="danger">{{.T "action.delete"}}</button></form></section>{{end}}
 {{end}}

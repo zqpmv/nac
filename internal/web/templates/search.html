@@ -1,0 +1,21 @@
+{{define "heading"}}{{with .Data}}{{if .Query}}{{.Query}}{{else}}{{$.T "page.search"}}{{end}}{{end}}{{end}}
+{{define "actions"}}{{if and .CanDevices .Data.MAC (not .Data.Devices)}}<a class="button" href="/devices/new?method=mac&amp;mac={{.Data.MAC}}">{{.T "overview.approve"}}</a>{{end}}{{end}}
+{{define "content"}}
+{{if not .Data.Query}}<p>{{.T "search.intro"}}</p>
+{{else if not (or .Data.Devices .Data.Sessions .Data.Events)}}<p class="empty">{{.T "search.empty"}}</p>
+{{else}}
+{{if and .Data.Events (lt (len .Data.Devices) 2)}}{{with .Data.Events}}<section><h2>{{$.T "device.last_attempt"}}</h2>{{template "advice" (list $ (index . 0))}}</section>{{end}}{{end}}
+<section><h2>{{.T "page.devices"}}</h2>
+{{if .Data.Devices}}{{template "devices-table" (list . .Data.Devices)}}
+{{if gt .Data.Total (len .Data.Devices)}}<p><a href="/devices?q={{.Data.Query}}">{{.T "search.all_devices" .Data.Total}}</a></p>{{end}}
+{{else}}<p class="empty">{{.T "search.no_devices"}}</p>{{end}}</section>
+<section><h2>{{.T "page.sessions"}}</h2>
+{{if .Data.Sessions}}<div class="table"><table>
+<thead><tr><th>{{.T "field.device"}}</th><th>MAC</th><th>IP</th><th>{{.T "history.place"}}</th><th>VLAN</th><th>{{.T "sessions.since"}}</th></tr></thead>
+<tbody>{{range .Data.Sessions}}<tr><td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}">{{.DeviceName}}</a>{{else}}{{.Identity}}{{end}}</td><td data-l="MAC"><code>{{.MAC}}</code></td><td data-l="IP"><code>{{.IP}}</code></td>
+<td data-l="{{$.T "history.place"}}">{{.Switch}} <code>{{.Port}}</code></td><td data-l="VLAN" class="num">{{if .VLAN}}{{.VLAN}}{{end}}</td><td data-l="{{$.T "sessions.since"}}" class="num">{{$.Time .StartedAt}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<p class="empty">{{.T "search.no_sessions"}}</p>{{end}}</section>
+{{if .Data.Events}}<section><h2>{{.T "device.attempts"}}</h2>{{template "events" (list . .Data.Events)}}
+<p><a href="/history?q={{.Data.Query}}">{{.T "device.all_attempts"}}</a></p></section>{{end}}
+{{end}}
+{{end}}
