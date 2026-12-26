@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,31 +145,54 @@ func failureKeys(login string, address netip.Addr) map[string]int {
 	}
 }
 
-// blocked сообщает, что до следующей попытки ещё нужно подождать.
-func (s *Store) blocked(ctx context.Context, login string, address netip.Addr) (bool, error) {
-	var keys []string
-	for k := range failureKeys(login, address) {
-		keys = append(keys, k)
-	}
-	var blocked bool
-	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM login_failures WHERE key = ANY($1) AND blocked_until > now())", keys).Scan(&blocked)
-	return blocked, err
+// attempt помнит, что начатая попытка входа изменила в счётчиках.
+type attempt struct {
+	store   *Store
+	blocked map[string]time.Time
 }
 
-func (s *Store) recordFailure(ctx context.Context, login string, address netip.Addr) error {
-	for key, limit := range failureKeys(login, address) {
-		// После limit ошибок пауза: минута, две, четыре, дальше по 15. Счётчик забывается через час.
-		if _, err := s.pool.Exec(ctx, `INSERT INTO login_failures AS f (key, count, blocked_until) VALUES ($1, 1, now())
-			ON CONFLICT (key) DO UPDATE SET
-				count = CASE WHEN f.updated_at < now() - interval '1 hour' THEN 1 ELSE f.count + 1 END,
-				updated_at = now(),
-				blocked_until = CASE WHEN f.updated_at >= now() - interval '1 hour' AND f.count + 1 >= $2
-					THEN now() + least(interval '15 minutes', interval '1 minute' * power(2, least(f.count + 1 - $2, 10)))
-					ELSE now() END`, key, limit); err != nil {
-			return err
+// attempt считает попытку неудачной ещё до проверки: иначе много одновременных запросов проскочили бы мимо паузы.
+// После верного ответа вызывающий отменяет её через success.
+func (s *Store) attempt(ctx context.Context, login string, address netip.Addr) (*attempt, error) {
+	out := &attempt{s, map[string]time.Time{}}
+	limits := failureKeys(login, address)
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		for _, key := range slices.Sorted(maps.Keys(limits)) { // всегда в одном порядке, чтобы запросы не ждали друг друга по кругу
+			// После limit ошибок пауза: минута, две, четыре, дальше по 15. Счётчик забывается через час.
+			var until time.Time
+			err := tx.QueryRow(ctx, `INSERT INTO login_failures AS f (key, count, blocked_until) VALUES ($1, 1, now())
+				ON CONFLICT (key) DO UPDATE SET
+					count = CASE WHEN f.updated_at < clock_timestamp() - interval '1 hour' THEN 1 ELSE f.count + 1 END,
+					updated_at = clock_timestamp(),
+					blocked_until = CASE WHEN f.updated_at >= clock_timestamp() - interval '1 hour' AND f.count + 1 >= $2
+						THEN clock_timestamp() + least(interval '15 minutes', interval '1 minute' * power(2, least(f.count + 1 - $2, 10)))
+						ELSE clock_timestamp() END
+				WHERE f.blocked_until <= clock_timestamp()
+				RETURNING blocked_until`, key, limits[key]).Scan(&until)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return UserError("too_many_attempts")
+			}
+			if err != nil {
+				return err
+			}
+			out.blocked[key] = until
 		}
-	}
-	return nil
+		return nil
+	})
+	return out, err
+}
+
+// success отменяет попытку. Паузу, которую тем временем вызвала другая попытка, не трогает.
+func (a *attempt) success(ctx context.Context) error {
+	return a.store.tx(ctx, func(tx pgx.Tx) error {
+		for _, key := range slices.Sorted(maps.Keys(a.blocked)) {
+			if _, err := tx.Exec(ctx, `UPDATE login_failures SET count = greatest(count - 1, 0),
+				blocked_until = CASE WHEN blocked_until = $2 THEN now() ELSE blocked_until END WHERE key = $1`, key, a.blocked[key]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Session описывает вошедшего администратора.
@@ -184,10 +209,9 @@ func (s *Store) Login(ctx context.Context, address netip.Addr, userAgent, login,
 		login = login[:63]
 	}
 	login = clean(login)
-	if blocked, err := s.blocked(ctx, login, address); err != nil {
+	try, err := s.attempt(ctx, login, address)
+	if err != nil {
 		return "", err
-	} else if blocked {
-		return "", UserError("too_many_attempts")
 	}
 	var id int64
 	var hash string
@@ -196,9 +220,6 @@ func (s *Store) Login(ctx context.Context, address netip.Addr, userAgent, login,
 		return "", err
 	}
 	if !auth.CheckPassword(hash, password) {
-		if err := s.recordFailure(ctx, login, address); err != nil {
-			return "", err
-		}
 		if id == 0 {
 			login = "?" // в поле логина по ошибке могли набрать пароль
 		}
@@ -208,6 +229,9 @@ func (s *Store) Login(ctx context.Context, address netip.Addr, userAgent, login,
 			return "", err
 		}
 		return "", UserError("bad_login")
+	}
+	if err := try.success(ctx); err != nil {
+		return "", err
 	}
 	return s.newSession(ctx, s.pool, id, address, userAgent, false)
 }
@@ -266,10 +290,9 @@ func (s *Store) PendingTOTP(ctx context.Context, session int64) ([]byte, error) 
 // Если код подключается впервые, возвращает ещё и резервные коды.
 func (s *Store) Verify(ctx context.Context, ses *Session, address netip.Addr, userAgent, code string) (token string, recovery []string, err error) {
 	actor := Actor{ID: ses.Admin.ID, Login: ses.Admin.Login, Address: address}
-	if blocked, err := s.blocked(ctx, actor.Login, address); err != nil {
+	try, err := s.attempt(ctx, actor.Login, address)
+	if err != nil {
 		return "", nil, err
-	} else if blocked {
-		return "", nil, UserError("too_many_attempts")
 	}
 	failed := false
 	err = s.tx(ctx, func(tx pgx.Tx) error {
@@ -337,15 +360,12 @@ func (s *Store) Verify(ctx context.Context, ses *Session, address netip.Addr, us
 		return "", nil, err
 	}
 	if failed {
-		if err := s.recordFailure(ctx, actor.Login, address); err != nil {
-			return "", nil, err
-		}
 		if err := s.tx(ctx, func(tx pgx.Tx) error { return s.audit(ctx, tx, actor, "login.failed", "", "code") }); err != nil {
 			return "", nil, err
 		}
 		return "", nil, UserError("bad_code")
 	}
-	return token, recovery, nil
+	return token, recovery, try.success(ctx)
 }
 
 var errRollback = errors.New("rollback")
@@ -404,22 +424,18 @@ func (s *Store) SetLanguage(ctx context.Context, admin int64, lang string) error
 }
 
 func (s *Store) checkOwnPassword(ctx context.Context, a Actor, password string) error {
-	if blocked, err := s.blocked(ctx, a.Login, a.Address); err != nil {
+	try, err := s.attempt(ctx, a.Login, a.Address)
+	if err != nil {
 		return err
-	} else if blocked {
-		return UserError("too_many_attempts")
 	}
 	var hash string
 	if err := s.pool.QueryRow(ctx, "SELECT password_hash FROM admins WHERE id = $1", a.ID).Scan(&hash); err != nil {
 		return err
 	}
 	if !auth.CheckPassword(hash, password) {
-		if err := s.recordFailure(ctx, a.Login, a.Address); err != nil {
-			return err
-		}
 		return UserError("current_password")
 	}
-	return nil
+	return try.success(ctx)
 }
 
 // ChangePassword меняет свой пароль и завершает остальные сессии.

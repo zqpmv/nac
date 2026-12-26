@@ -181,13 +181,18 @@ const PageSize = 50
 
 // Devices возвращает страницу списка и общее число подходящих устройств.
 func (s *Store) Devices(ctx context.Context, f DeviceFilter) ([]Device, int, error) {
-	const where = ` WHERE ($1 = '' OR d.name ILIKE $1 OR d.note ILIKE $1 OR replace(d.mac::text, ':', '') LIKE $2) AND ($3 = 0 OR d.group_id = $3)`
-	args := append(searchArgs(f.Search), f.GroupID)
+	var q filter
+	if text, mac := searchPatterns(f.Search); text != "" {
+		q.add(`(d.name ILIKE ? OR d.note ILIKE ? OR replace(d.mac::text, ':', '') LIKE ?)`, text, text, mac)
+	}
+	if f.GroupID != 0 {
+		q.add("d.group_id = ?", f.GroupID)
+	}
 	var total int
-	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM devices d"+where, args...).Scan(&total); err != nil {
+	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM devices d"+q.where(), q.args()...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.pool.Query(ctx, deviceSelect+where+" ORDER BY d.name, d.id LIMIT $4 OFFSET $5", append(args, PageSize, (max(f.Page, 1)-1)*PageSize)...)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf("%s%s ORDER BY d.name, d.id LIMIT %d OFFSET %d", deviceSelect, q.where(), PageSize, (max(f.Page, 1)-1)*PageSize), q.args()...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -197,18 +202,45 @@ func (s *Store) Devices(ctx context.Context, f DeviceFilter) ([]Device, int, err
 
 var likeEscape = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// searchArgs готовит образец для текста и образец для MAC, который можно искать с любыми разделителями.
-func searchArgs(q string) []any {
+// searchPatterns готовит образец для текста и образец для MAC, который можно искать с любыми разделителями.
+// Для пустого запроса оба пусты.
+func searchPatterns(q string) (text, mac string) {
 	q = clean(strings.TrimSpace(q))
 	if q == "" {
-		return []any{"", ""}
+		return "", ""
 	}
-	mac := strings.NewReplacer(":", "", "-", "", ".", "").Replace(strings.ToLower(q))
-	if mac == "" {
+	if mac = macSeparators.Replace(strings.ToLower(q)); mac == "" {
 		mac = "-"
 	}
-	return []any{"%" + likeEscape.Replace(q) + "%", "%" + likeEscape.Replace(mac) + "%"}
+	return "%" + likeEscape.Replace(q) + "%", "%" + likeEscape.Replace(mac) + "%"
 }
+
+var macSeparators = strings.NewReplacer(":", "", "-", "", ".", "")
+
+// filter собирает только нужные условия: с условиями вида «или не задано» база не может выбрать индекс.
+type filter struct {
+	conditions []string
+	values     []any
+}
+
+// add добавляет условие. Каждый знак вопроса в нём означает очередное значение.
+func (f *filter) add(condition string, values ...any) {
+	for _, v := range values {
+		f.values = append(f.values, v)
+		condition = strings.Replace(condition, "?", "$"+strconv.Itoa(len(f.values)), 1)
+	}
+	f.conditions = append(f.conditions, condition)
+}
+
+func (f *filter) where() string {
+	if len(f.conditions) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(f.conditions, " AND ")
+}
+
+// args добавляет режим, в котором база выбирает план под каждое значение: редкое имя и частое ищутся по-разному.
+func (f *filter) args() []any { return append([]any{pgx.QueryExecModeCacheDescribe}, f.values...) }
 
 func (s *Store) Device(ctx context.Context, id int64) (Device, error) {
 	rows, err := s.pool.Query(ctx, deviceSelect+" WHERE d.id = $1", id)
@@ -755,10 +787,37 @@ const historySelect = `SELECT e.id, e.at, e.accepted, e.observed, e.auth_method,
 
 // History возвращает записи от новых к старым. more сообщает, что есть ещё.
 func (s *Store) History(ctx context.Context, f HistoryFilter) (out []HistoryEvent, more bool, err error) {
-	rows, err := s.pool.Query(ctx, historySelect+`WHERE ($1 = '' OR e.identity ILIKE $1 OR d.name ILIKE $1 OR s.name ILIKE $1 OR replace(e.mac::text, ':', '') LIKE $2)
-			AND ($3 = '' OR $3 = 'accepted' AND e.accepted AND NOT e.observed OR $3 = 'denied' AND NOT e.accepted OR $3 = 'observed' AND e.observed)
-			AND ($4 = 0 OR e.id < $4)
-		ORDER BY e.id DESC LIMIT $5`, append(searchArgs(f.Search), f.Result, f.Before, PageSize+1)...)
+	var q filter
+	if text, mac := searchPatterns(f.Search); text != "" {
+		// Номера устройств и адреса коммутаторов ищем заранее: зная их число, база верно выбирает между индексами
+		// и чтением с конца.
+		var devices []int64
+		var switches []netip.Addr
+		if err := s.pool.QueryRow(ctx, `SELECT ARRAY(SELECT id FROM devices WHERE name ILIKE $1), ARRAY(SELECT address FROM switches WHERE name ILIKE $1)`,
+			text).Scan(&devices, &switches); err != nil {
+			return nil, false, err
+		}
+		match, values := "e.identity ILIKE ? OR replace(e.mac::text, ':', '') LIKE ?", []any{text, mac}
+		if len(devices) > 0 {
+			match, values = match+" OR e.device_id = ANY(?)", append(values, devices)
+		}
+		if len(switches) > 0 {
+			match, values = match+" OR e.switch_address = ANY(?)", append(values, switches)
+		}
+		q.add("("+match+")", values...)
+	}
+	switch f.Result {
+	case "accepted":
+		q.add("e.accepted AND NOT e.observed")
+	case "denied":
+		q.add("NOT e.accepted")
+	case "observed":
+		q.add("e.observed")
+	}
+	if f.Before != 0 {
+		q.add("e.id < ?", f.Before)
+	}
+	rows, err := s.pool.Query(ctx, historySelect+q.where()+" ORDER BY e.id DESC LIMIT "+strconv.Itoa(PageSize+1), q.args()...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -771,8 +830,9 @@ func (s *Store) History(ctx context.Context, f HistoryFilter) (out []HistoryEven
 
 // DeviceHistory возвращает последние входы устройства, в том числе с его MAC-адресом до того, как его завели.
 func (s *Store) DeviceHistory(ctx context.Context, device int64, limit int) ([]HistoryEvent, error) {
-	rows, err := s.pool.Query(ctx, historySelect+`WHERE e.id IN (SELECT id FROM auth_events WHERE device_id = $1
-			UNION SELECT a.id FROM auth_events a JOIN devices x ON x.mac = a.mac WHERE x.id = $1)
+	rows, err := s.pool.Query(ctx, historySelect+`WHERE e.id = ANY(ARRAY(
+			(SELECT id FROM auth_events WHERE device_id = $1 ORDER BY id DESC LIMIT $2) UNION
+			(SELECT id FROM auth_events WHERE mac = (SELECT mac FROM devices WHERE id = $1) ORDER BY at DESC LIMIT $2)))
 		ORDER BY e.id DESC LIMIT $2`, device, limit)
 	if err != nil {
 		return nil, err
@@ -862,8 +922,8 @@ func (s *Store) Overview(ctx context.Context) (out Overview, err error) {
 	if out.Nodes, err = s.Nodes(ctx); err != nil {
 		return out, err
 	}
-	hours, err := s.pool.Query(ctx, `SELECT h, count(e.id) FILTER (WHERE e.accepted AND NOT e.observed), count(e.id) FILTER (WHERE e.observed),
-			count(e.id) FILTER (WHERE NOT e.accepted)
+	hours, err := s.pool.Query(ctx, `SELECT h, count(e.at) FILTER (WHERE e.accepted AND NOT e.observed), count(e.at) FILTER (WHERE e.observed),
+			count(e.at) FILTER (WHERE NOT e.accepted)
 		FROM generate_series(date_trunc('hour', now()) - interval '23 hours', date_trunc('hour', now()), interval '1 hour') h
 		LEFT JOIN auth_events e ON e.at >= h AND e.at < h + interval '1 hour' AND e.at >= date_trunc('hour', now()) - interval '23 hours'
 		GROUP BY h ORDER BY h`)

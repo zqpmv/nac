@@ -7,7 +7,8 @@ run_dir = "{{.Dir}}"
 name = radiusd
 max_request_time = 30
 cleanup_delay = 5
-max_requests = 16384
+# Запрос занимает место ещё cleanup_delay секунд после ответа. Прежних 16384 не хватало уже на 3 тысячи входов в секунду.
+max_requests = 65536
 hostname_lookups = no
 
 log {
@@ -52,7 +53,7 @@ modules {
 		default_eap_type = tls
 		timer_expire = 60
 		ignore_unknown_eap_types = no
-		max_sessions = ${max_requests}
+		max_sessions = 16384
 		tls-config nac {
 			private_key_file = "{{.State}}/radius.key"
 			certificate_file = "{{.State}}/radius.crt"
@@ -145,12 +146,14 @@ server nac {
 		type = auth
 		ipaddr = *
 		port = 1812
+		recv_buff = 4194304 # не больше net.core.rmem_max компьютера
 	}
 
 	listen {
 		type = acct
 		ipaddr = *
 		port = 1813
+		recv_buff = 4194304 # не больше net.core.rmem_max компьютера
 	}
 
 	# Если агент не принял данные, ответа не будет и коммутатор пришлёт их снова.
