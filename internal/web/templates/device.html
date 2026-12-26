@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$d := .Data.Device}}{{$cert := eq $d.Method "certificate"}}
+{{if not $d.ID}}<p class="tabs"><a href="/devices/new"{{if $cert}} aria-current="page"{{end}}>{{.T "device.kind_certificate"}}</a> <a href="/devices/new?method=mac"{{if not $cert}} aria-current="page"{{end}}>{{.T "device.kind_mac"}}</a></p>
+<p>{{if $cert}}{{.T "device.about_certificate"}}{{else}}{{.T "device.about_mac"}}{{end}}</p>{{end}}
+<form method="post" action="{{.Path}}" class="fields">
+<fieldset{{if not .CanDevices}} disabled{{end}}>
+  <input type="hidden" name="action" value="save"><input type="hidden" name="method" value="{{$d.Method}}">
+  <label>{{if $cert}}{{.T "field.computer"}}{{else}}{{.T "field.name"}}{{end}}<input name="name" value="{{$d.Name}}"{{if $cert}} required{{if $d.ID}} readonly{{end}}{{end}} spellcheck="false" autocomplete="off"></label>
+  {{if $cert}}<p class="hint">{{.T "device.name_hint"}}</p>{{end}}
+  <label>{{if $cert}}{{.T "field.mac_optional"}}{{else}}{{.T "field.mac"}}{{end}}<input name="mac" value="{{$d.MAC}}"{{if not $cert}} required{{end}} placeholder="00:e0:fc:12:34:56" spellcheck="false" autocomplete="off"></label>
+  {{if $cert}}<p class="hint">{{.T "device.mac_hint"}}</p>{{end}}
+  <label>{{.T "field.group"}}<select name="group"><option value="0">{{.T "device.no_group"}}</option>
+    {{range .Data.Groups}}<option value="{{.ID}}"{{if eq .ID $d.GroupID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>{{.T "field.note"}}<input name="note" value="{{$d.Note}}" maxlength="500" autocomplete="off"></label>
+  <label>{{.T "field.expires"}}<input type="datetime-local" name="expires" value="{{.Data.Expires}}"></label>
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{if $d.Enabled}} checked{{end}}> {{.T "field.enabled"}}</label>
+  {{if .CanDevices}}<button>{{.T "action.save"}}</button>{{end}}
+</fieldset>
+</form>
+{{if and $d.ID .CanDevices}}
+{{if $cert}}<section><h2>{{.T "device.package"}}</h2>
+{{if $d.CertExpires}}<p>{{.T "device.certificate_until" (.Date $d.CertExpires)}} <b>{{.T "device.package_replace"}}</b></p>{{end}}
+<p>{{.T "device.package_intro"}}</p>
+<form method="post" action="{{.Path}}" class="fields" hx-boost="false">
+  <input type="hidden" name="action" value="certificate">
+  <label>{{.T "device.package_password"}}<input type="password" name="password" required minlength="12" pattern="[ -~]+" autocomplete="new-password"></label>
+  <p class="hint">{{.T "device.package_hint"}}</p>
+  <button>{{.T "device.package_submit"}}</button>
+</form></section>{{end}}
+<section><h2>{{.T "device.delete"}}</h2>
+<form method="post" action="{{.Path}}" hx-confirm="{{.T "device.delete_confirm" $d.Name}}"><input type="hidden" name="action" value="delete"><button class="danger">{{.T "action.delete"}}</button></form></section>
+{{end}}
+{{end}}

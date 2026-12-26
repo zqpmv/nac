@@ -50,7 +50,7 @@ func TestNodeAPI(t *testing.T) {
 	}
 	other, _ := pki.NewAuthority()
 	fs := &fakeStore{}
-	url := serve(t, fs, ca, ServerTLS(ca))
+	url := serve(t, fs, ca, ServerTLS(ca, pki.ServerName))
 
 	c, err := NewClient(url, FormatToken(ca.Fingerprint(), "good"))
 	if err != nil {
@@ -74,7 +74,7 @@ func TestNodeAPI(t *testing.T) {
 	if _, _, err := bad.Snapshot(ctx, ""); err == nil {
 		t.Error("wrong secret accepted")
 	}
-	impostor, _ := NewClient(serve(t, fs, other, ServerTLS(other)), FormatToken(ca.Fingerprint(), "good"))
+	impostor, _ := NewClient(serve(t, fs, other, ServerTLS(other, pki.ServerName)), FormatToken(ca.Fingerprint(), "good"))
 	if _, _, err := impostor.Snapshot(ctx, ""); err == nil {
 		t.Error("node trusted a server with another authority")
 	}

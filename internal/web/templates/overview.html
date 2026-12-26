@@ -1,0 +1,20 @@
+{{define "content"}}
+{{if .Data.Settings.ObserveVLAN}}<p class="alert">{{.T "overview.observe" .Data.Settings.ObserveVLAN}}</p>{{end}}
+<dl class="stats">
+  <div><dt>{{.T "overview.devices"}}</dt><dd><a href="/devices">{{.Data.Devices}}</a></dd></div>
+  <div><dt>{{.T "overview.accepted"}}</dt><dd><a href="/history?result=accepted">{{.Data.Accepted}}</a></dd></div>
+  <div><dt>{{.T "overview.denied"}}</dt><dd><a href="/history?result=denied">{{.Data.Denied}}</a></dd></div>
+  {{if .Data.Observed}}<div><dt>{{.T "overview.observed"}}</dt><dd><a href="/history?result=observed">{{.Data.Observed}}</a></dd></div>{{end}}
+</dl>
+<section><h2>{{.T "overview.nodes"}}</h2>
+{{if .Data.Nodes}}<ul class="list">{{range .Data.Nodes}}<li><b>{{.Name}}</b>
+  {{if not .Enabled}}<span class="tag">{{$.T "state.disabled"}}</span>{{else if .Online}}<span class="tag ok">{{$.T "overview.online"}}</span>{{else}}<span class="tag bad">{{$.T "overview.offline"}}</span>{{with .LastSeen}} {{$.T "overview.last_seen" ($.Time .)}}{{end}}{{end}}</li>{{end}}</ul>
+{{else}}<p class="empty">{{.T "overview.no_nodes"}}</p>{{end}}</section>
+<section><h2>{{.T "overview.unknown"}}</h2>
+{{if .Data.Unknown}}<div class="table"><table>
+<thead><tr><th>MAC</th><th>{{.T "field.switch"}}</th><th>{{.T "field.port"}}</th><th>{{.T "overview.last_attempt"}}</th>{{if .CanDevices}}<th></th>{{end}}</tr></thead>
+<tbody>{{range .Data.Unknown}}<tr><td><code>{{.MAC}}</code></td><td>{{.Switch}}</td><td>{{.Port}}</td><td>{{$.Time .LastSeen}}</td>{{if $.CanDevices}}<td><a href="/devices/new?method=mac&amp;mac={{.MAC}}">{{$.T "overview.approve"}}</a></td>{{end}}</tr>{{end}}</tbody>
+</table></div>{{else}}<p class="empty">{{.T "overview.no_unknown"}}</p>{{end}}</section>
+{{if .Data.Expiring}}<section><h2>{{.T "overview.expiring"}}</h2>
+<ul class="list">{{range .Data.Expiring}}<li><a href="/devices/{{.DeviceID}}">{{.Name}}</a> {{if .Expires.Before $.Data.Now}}<span class="tag bad">{{$.T "state.expired"}}</span>{{end}} {{$.Date .Expires}}</li>{{end}}</ul></section>{{end}}
+{{end}}

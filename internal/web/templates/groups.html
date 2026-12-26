@@ -1,0 +1,13 @@
+{{define "content"}}
+<p>{{.T "groups.intro"}}</p>
+{{if .Data}}<div class="table"><table>
+<thead><tr><th>{{.T "field.name"}}</th><th>{{.T "groups.devices"}}</th>{{if .CanDevices}}<th></th>{{end}}</tr></thead>
+<tbody>{{range .Data}}<tr><td>{{.Name}}</td><td><a href="/devices?group={{.ID}}">{{.Devices}}</a></td>
+{{if $.CanDevices}}<td><form method="post" action="/groups" hx-confirm="{{$.T "groups.delete_confirm" .Name}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="plain">{{$.T "action.delete"}}</button></form></td>{{end}}</tr>{{end}}</tbody>
+</table></div>{{else}}<p class="empty">{{.T "groups.empty"}}</p>{{end}}
+{{if .CanDevices}}<form method="post" action="/groups" class="inline">
+  <input type="hidden" name="action" value="create">
+  <input name="name" required maxlength="100" placeholder="{{.T "groups.name"}}" aria-label="{{.T "groups.name"}}">
+  <button>{{.T "action.add"}}</button>
+</form>{{end}}
+{{end}}

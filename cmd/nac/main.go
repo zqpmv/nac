@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -20,12 +21,11 @@ import (
 
 	"github.com/zqpmv/nac/internal/config"
 	"github.com/zqpmv/nac/internal/db"
-	"github.com/zqpmv/nac/internal/httpserver"
 	"github.com/zqpmv/nac/internal/node"
 	"github.com/zqpmv/nac/internal/nodeapi"
 	"github.com/zqpmv/nac/internal/pki"
-	"github.com/zqpmv/nac/internal/secretbox"
 	"github.com/zqpmv/nac/internal/store"
+	"github.com/zqpmv/nac/internal/web"
 )
 
 // version подставляется при сборке: -ldflags "-X main.version=...".
@@ -37,6 +37,8 @@ server:
   serve                         apply migrations and start the server
   migrate                       apply migrations and exit
   healthcheck                   exit 1 if the local server is not ready
+  setup-code                    print the code for creating the first owner, nothing if there is one already
+  admin-reset <login>           enable an administrator, clear TOTP and print a temporary password
   switch-add <name> <address> [no-message-authenticator]
                                 add a switch and print its RADIUS secret
   device-cert <name>            replace the certificate of a computer, write PKCS #12 to stdout, password to stderr
@@ -62,6 +64,8 @@ func main() {
 		"serve":            {0, 0, serve},
 		"migrate":          {0, 0, migrate},
 		"healthcheck":      {0, 0, healthcheck},
+		"setup-code":       {0, 0, setupCode},
+		"admin-reset":      {1, 1, adminReset},
 		"switch-add":       {2, 3, switchAdd},
 		"device-cert":      {1, 1, deviceCert},
 		"ca-cert":          {0, 0, caCert},
@@ -92,15 +96,16 @@ func open(ctx context.Context) (config.Config, *pgxpool.Pool, *store.Store, erro
 	if err != nil {
 		return cfg, nil, nil, err
 	}
-	box, err := secretbox.New(cfg.MasterKey)
-	if err != nil {
-		return cfg, nil, nil, fmt.Errorf("NAC_MASTER_KEY: %w", err)
-	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return cfg, nil, nil, err
 	}
-	return cfg, pool, store.New(pool, box, cfg.Timezone), nil
+	st, err := store.New(pool, cfg.MasterKey, cfg.Timezone)
+	if err != nil {
+		pool.Close()
+		return cfg, nil, nil, fmt.Errorf("NAC_MASTER_KEY: %w", err)
+	}
+	return cfg, pool, st, nil
 }
 
 func migrate(ctx context.Context, _ []string) error {
@@ -130,17 +135,25 @@ func serve(ctx context.Context, _ []string) error {
 			return err
 		}
 	}
-	web, err := httpserver.New(st.Ping, version)
+	panel, err := web.New(st, ca, version, cfg.Timezone)
 	if err != nil {
 		return err
 	}
-	webServer := newServer(cfg.ListenAddr, web)
+	webServer := newServer(cfg.ListenAddr, panel)
+	if webServer.TLSConfig, err = webTLS(cfg, ca); err != nil {
+		return err
+	}
 	nodeServer := newServer(cfg.NodeAddr, nodeapi.NewHandler(st, ca))
-	nodeServer.TLSConfig = nodeapi.ServerTLS(ca)
+	nodeServer.TLSConfig = nodeapi.ServerTLS(ca, pki.ServerName)
 
 	errc := make(chan error, 2)
-	go func() { errc <- webServer.ListenAndServe() }()
+	go func() { errc <- webServer.ListenAndServeTLS("", "") }()
 	go func() { errc <- nodeServer.ListenAndServeTLS("", "") }()
+	if needed, err := st.NeedsSetup(ctx); err != nil {
+		return err
+	} else if needed {
+		slog.Info("no administrators yet, get the code with: nac setup-code")
+	}
 	slog.Info("server started", "addr", cfg.ListenAddr, "node_addr", cfg.NodeAddr, "version", version)
 
 	select {
@@ -152,6 +165,18 @@ func serve(ctx context.Context, _ []string) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return errors.Join(webServer.Shutdown(shutdown), nodeServer.Shutdown(shutdown))
+}
+
+// webTLS берёт сертификат панели из файлов, а если их нет, выпускает его во встроенном центре.
+func webTLS(cfg config.Config, ca *pki.Authority) (*tls.Config, error) {
+	if cfg.CertFile == "" {
+		return nodeapi.ServerTLS(ca, cfg.Names()...), nil
+	}
+	cert, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("NAC_CERT_FILE: %w", err)
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}, nil
 }
 
 func newServer(addr string, h http.Handler) *http.Server {
@@ -178,6 +203,39 @@ func registerLocalNode(ctx context.Context, st *store.Store, ca *pki.Authority, 
 	return os.WriteFile(path, []byte(nodeapi.FormatToken(ca.Fingerprint(), secret)), 0o600)
 }
 
+// setupCode печатает код, с которым создают первого владельца. Если владелец уже есть, не печатает ничего.
+func setupCode(ctx context.Context, _ []string) error {
+	_, pool, st, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	needed, err := st.NeedsSetup(ctx)
+	if err != nil || !needed {
+		return err
+	}
+	fmt.Println(st.SetupCode())
+	return nil
+}
+
+func adminReset(ctx context.Context, args []string) error {
+	_, pool, st, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	id, err := st.AdminID(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	password, err := st.ResetAdmin(ctx, store.CLI, id)
+	if err != nil {
+		return err
+	}
+	fmt.Println(password)
+	return nil
+}
+
 func switchAdd(ctx context.Context, args []string) error {
 	address, err := netip.ParseAddr(args[1])
 	if err != nil {
@@ -192,7 +250,11 @@ func switchAdd(ctx context.Context, args []string) error {
 		return err
 	}
 	defer pool.Close()
-	secret, err := st.AddSwitch(ctx, args[0], address, "", requireMA)
+	id, err := st.CreateSwitch(ctx, store.CLI, store.Switch{Name: args[0], Address: address, RequireMessageAuthenticator: requireMA, Enabled: true}, "")
+	if err != nil {
+		return err
+	}
+	secret, err := st.RevealSwitchSecret(ctx, store.CLI, id)
 	if err != nil {
 		return err
 	}
@@ -210,7 +272,7 @@ func deviceCert(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	pair, err := st.IssueCertificate(ctx, ca, args[0])
+	pair, err := st.IssueCertificate(ctx, store.CLI, ca, args[0])
 	if err != nil {
 		return err
 	}
@@ -276,7 +338,9 @@ func healthcheck(ctx context.Context, _ []string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// Запрос не выходит за пределы контейнера, а сертификат может быть выпущен на любое имя.
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

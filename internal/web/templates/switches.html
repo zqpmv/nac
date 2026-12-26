@@ -1,0 +1,9 @@
+{{define "content"}}
+{{if .Data}}<div class="table"><table>
+<thead><tr><th>{{.T "field.name"}}</th><th>{{.T "field.address"}}</th><th>Message-Authenticator</th><th>{{.T "field.state"}}</th></tr></thead>
+<tbody>{{range .Data}}<tr><td><a href="/switches/{{.ID}}">{{.Name}}</a></td><td><code>{{.Address}}</code></td>
+<td>{{if .RequireMessageAuthenticator}}{{$.T "switches.required"}}{{else}}<span class="tag bad">{{$.T "switches.not_required"}}</span>{{end}}</td>
+<td>{{if .Enabled}}<span class="tag ok">{{$.T "state.enabled"}}</span>{{else}}<span class="tag bad">{{$.T "state.disabled"}}</span>{{end}}</td></tr>{{end}}</tbody>
+</table></div>{{else}}<p class="empty">{{.T "switches.empty"}}</p>{{end}}
+{{if .CanConfig}}<p><a class="button" href="/switches/new">{{.T "switches.add"}}</a></p>{{end}}
+{{end}}

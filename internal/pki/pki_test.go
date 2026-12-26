@@ -40,6 +40,22 @@ func TestAuthority(t *testing.T) {
 	}
 }
 
+func TestIssueServer(t *testing.T) {
+	a, err := NewAuthority()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.IssueServer("nac.example.com", "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ok := range map[string]bool{"nac.example.com": true, "192.0.2.1": true, RadiusName: false, ServerName: false} {
+		if err := verify(a, c.Leaf, name, x509.ExtKeyUsageServerAuth); (err == nil) != ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestSignNode(t *testing.T) {
 	a, err := NewAuthority()
 	if err != nil {

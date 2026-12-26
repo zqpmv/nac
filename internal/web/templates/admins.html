@@ -1,0 +1,24 @@
+{{define "content"}}
+{{with .Data.Password}}<div class="alert ok" role="status"><p>{{$.T "admins.password_for" $.Data.Login}}</p><p><code class="secret">{{.}}</code></p><p>{{$.T "admins.password_once"}}</p></div>{{end}}
+<div class="table"><table>
+<thead><tr><th>{{.T "field.login"}}</th><th>{{.T "admins.role"}}</th><th>TOTP</th><th></th></tr></thead>
+<tbody>{{range $a := .Data.Admins}}<tr{{if not .Enabled}} class="off"{{end}}><td>{{.Login}}{{if eq .ID $.Admin.ID}} <span class="tag">{{$.T "admins.you"}}</span>{{end}}</td>
+{{if eq .ID $.Admin.ID}}<td>{{$.T (print "role." .Role)}}</td>{{else}}<td><form method="post" action="/admins" class="inline">
+  <input type="hidden" name="action" value="update"><input type="hidden" name="id" value="{{.ID}}">
+  <select name="role" aria-label="{{$.T "admins.role"}}">{{range $.Data.Roles}}<option value="{{.}}"{{if eq . $a.Role}} selected{{end}}>{{$.T (print "role." .)}}</option>{{end}}</select>
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}> {{$.T "state.enabled"}}</label>
+  <button class="secondary">{{$.T "action.save"}}</button></form></td>{{end}}
+<td>{{if .HasTOTP}}<span class="tag ok">{{$.T "admins.totp_on"}}</span>{{else}}<span class="tag">{{$.T "admins.totp_off"}}</span>{{end}}</td>
+<td>{{if ne .ID $.Admin.ID}}<div class="inline">
+  <form method="post" action="/admins" hx-confirm="{{$.T "admins.reset_confirm" .Login}}"><input type="hidden" name="action" value="reset"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="login" value="{{.Login}}"><button class="plain">{{$.T "admins.reset"}}</button></form>
+  <form method="post" action="/admins" hx-confirm="{{$.T "admins.delete_confirm" .Login}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="plain">{{$.T "action.delete"}}</button></form></div>{{end}}</td></tr>{{end}}</tbody>
+</table></div>
+<section><h2>{{.T "admins.add"}}</h2>
+<form method="post" action="/admins" class="inline">
+  <input type="hidden" name="action" value="create">
+  <input name="login" required placeholder="{{.T "field.login"}}" aria-label="{{.T "field.login"}}" autocomplete="off" autocapitalize="none" spellcheck="false">
+  <select name="role" aria-label="{{.T "admins.role"}}">{{range .Data.Roles}}<option value="{{.}}"{{if eq (print .) "operator"}} selected{{end}}>{{$.T (print "role." .)}}</option>{{end}}</select>
+  <button>{{.T "action.add"}}</button>
+</form>
+<dl class="roles">{{range .Data.Roles}}<div><dt>{{$.T (print "role." .)}}</dt><dd>{{$.T (print "role_about." .)}}</dd></div>{{end}}</dl></section>
+{{end}}

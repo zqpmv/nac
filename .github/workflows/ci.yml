@@ -31,6 +31,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make stand
       - run: make up
-      - run: curl -fsS 'http://127.0.0.1:8080/?lang=ru' | grep -q 'Контроль доступа к сети'
+      - name: panel answers over HTTPS with its own certificate
+        run: |
+          docker compose exec -T nac nac ca-cert > "$RUNNER_TEMP/ca.crt"
+          curl -fsSL --cacert "$RUNNER_TEMP/ca.crt" -H 'Accept-Language: ru' https://localhost/ | grep 'Первый запуск'
       - if: failure()
         run: docker compose logs

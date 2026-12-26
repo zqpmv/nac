@@ -16,6 +16,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"net"
 	"time"
 )
 
@@ -100,9 +101,19 @@ func (a *Authority) IssueClient(name string) (Pair, error) {
 	return issue(leaf(name, clientDays, x509.ExtKeyUsageClientAuth), &a.Issuing)
 }
 
-// IssueServer выпускает сертификат, которым сервер представляется узлам. Цепочка включает корневой.
-func (a *Authority) IssueServer() (*tls.Certificate, error) {
-	p, err := issue(leaf(ServerName, serverDays, x509.ExtKeyUsageServerAuth), &a.Issuing)
+// IssueServer выпускает сертификат сервера для узлов или для панели. В names могут быть имена и IP-адреса.
+// Цепочка включает корневой сертификат.
+func (a *Authority) IssueServer(names ...string) (*tls.Certificate, error) {
+	t := leaf(names[0], serverDays, x509.ExtKeyUsageServerAuth)
+	t.DNSNames = nil
+	for _, name := range names {
+		if ip := net.ParseIP(name); ip != nil {
+			t.IPAddresses = append(t.IPAddresses, ip)
+		} else {
+			t.DNSNames = append(t.DNSNames, name)
+		}
+	}
+	p, err := issue(t, &a.Issuing)
 	if err != nil {
 		return nil, err
 	}

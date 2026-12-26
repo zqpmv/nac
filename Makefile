@@ -5,6 +5,9 @@ TEST_DB_PORT ?= 55432
 up: ## собрать и запустить стенд, дождаться готовности
 	./scripts/init-env.sh
 	docker compose up -d --build --wait
+	@code=$$(docker compose exec -T nac nac setup-code); \
+	port=$$(sed -n 's/^NAC_HTTPS_PORT=//p' .env); \
+	echo "https://localhost:$$port$${code:+  setup code: $$code}"
 
 down: ## остановить стенд, данные сохраняются
 	docker compose down
