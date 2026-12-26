@@ -790,6 +790,7 @@ func (s *Store) Audit(ctx context.Context, before int64) (out []AuditRecord, mor
 }
 
 type Node struct {
+	ID       int64
 	Name     string
 	Enabled  bool
 	LastSeen *time.Time
@@ -822,15 +823,11 @@ func (s *Store) Overview(ctx context.Context) (out Overview, err error) {
 		FROM auth_events WHERE at > now() - interval '24 hours'`).Scan(&out.Devices, &out.Online, &out.Accepted, &out.Denied, &out.Observed); err != nil {
 		return out, err
 	}
-	rows, err := s.pool.Query(ctx, "SELECT name, enabled, last_seen_at, coalesce(last_seen_at > now() - interval '30 seconds', false) FROM nodes ORDER BY name")
-	if err != nil {
-		return out, err
-	}
-	if out.Nodes, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Node]); err != nil {
+	if out.Nodes, err = s.Nodes(ctx); err != nil {
 		return out, err
 	}
 	// Незнакомые устройства за неделю, которые так и не завели.
-	rows, err = s.pool.Query(ctx, `SELECT * FROM (
+	rows, err := s.pool.Query(ctx, `SELECT * FROM (
 			SELECT DISTINCT ON (e.mac) e.mac::text, coalesce(s.name, host(e.switch_address), ''), e.port, e.at
 			FROM auth_events e LEFT JOIN switches s ON s.address = e.switch_address
 			WHERE e.reason IN ('unknown_device', 'quarantine') AND e.auth_method = 'mac' AND e.mac IS NOT NULL

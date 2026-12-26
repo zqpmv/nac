@@ -3,6 +3,8 @@
 <form method="post" action="{{.Path}}" class="fields">
   <label>{{.T "setup_switch.server"}}<input name="server" value="{{.Data.Server}}" required autocomplete="off" spellcheck="false"></label>
   <p class="hint">{{.T "setup_switch.server_hint"}}</p>
+  <label>{{.T "setup_switch.second"}}<input name="second" value="{{.Data.Second}}" autocomplete="off" spellcheck="false"></label>
+  <p class="hint">{{.T "setup_switch.second_hint"}}</p>
   <label>{{.T "setup_switch.port_list"}}<input name="ports" value="{{.Data.Ports}}" required autocomplete="off" spellcheck="false" placeholder="{{if eq .Data.Switch.Platform "huawei-v600"}}GE1/0/10{{else}}GigabitEthernet0/0/10{{end}}"></label>
   <p class="hint">{{.T "setup_switch.port_hint"}}</p>
   <label>{{.T "setup_switch.fallback_vlan"}}<select name="fallback"><option value="0">{{.T "setup_switch.no_fallback"}}</option>

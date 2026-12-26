@@ -1,0 +1,35 @@
+# Свой сервер уведомлений: Gotify и помощник iGotify, который доставляет их на iPhone.
+# Включается в .env: COMPOSE_FILE=compose.yml:compose.gotify.yml
+# Телефону нужен доступ к обоим по HTTPS, поэтому поставьте перед ними обратный прокси с сертификатом.
+services:
+  gotify:
+    image: gotify/server:3.2.0
+    restart: unless-stopped
+    environment:
+      GOTIFY_DEFAULTUSER_PASS: ${GOTIFY_DEFAULTUSER_PASS:?set a password for the first Gotify user, admin}
+    volumes:
+      - gotify-data:/app/data
+    ports:
+      - "${GOTIFY_BIND:-127.0.0.1}:${GOTIFY_PORT:-8680}:80"
+    security_opt: ["no-new-privileges:true"]
+
+  igotify:
+    image: ghcr.io/androidseb25/igotify-notification-assist:v1.6.1.1
+    restart: unless-stopped
+    depends_on:
+      gotify:
+        condition: service_healthy
+    environment:
+      # Адрес Gotify, который вводят в приложении. Токен проверяется внутри сети Docker.
+      GOTIFY_REGISTRATION_URLS: ${GOTIFY_PUBLIC_URL:?for example https://gotify.example.com}|http://gotify
+      ENABLE_SCALAR_UI: "false"
+      ENABLE_USER_UI: "false"
+    volumes:
+      - igotify-data:/app/data
+    ports:
+      - "${GOTIFY_BIND:-127.0.0.1}:${IGOTIFY_PORT:-8681}:8080"
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  gotify-data:
+  igotify-data:

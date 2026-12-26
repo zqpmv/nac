@@ -75,18 +75,25 @@ func allowed(role store.Role, p permission) bool {
 	return false
 }
 
-// New собирает панель. timezone задаёт пояс, в котором показывается время, names: имена и адреса сервера.
-func New(st *store.Store, ca *pki.Authority, version, timezone string, names []string) (http.Handler, error) {
+type Config struct {
+	Version      string
+	Timezone     string   // в этом поясе показывается время
+	Names        []string // имена и адреса сервера
+	MetricsToken string   // пусто: показатели Prometheus выключены
+}
+
+// New собирает панель.
+func New(st *store.Store, ca *pki.Authority, cfg Config) (http.Handler, error) {
 	texts, err := i18n.Load()
 	if err != nil {
 		return nil, err
 	}
-	location, err := time.LoadLocation(timezone)
+	location, err := time.LoadLocation(cfg.Timezone)
 	if err != nil {
 		return nil, err
 	}
-	s := &server{store: st, ca: ca, texts: texts, version: version, location: location}
-	for _, name := range names {
+	s := &server{store: st, ca: ca, texts: texts, version: cfg.Version, location: location}
+	for _, name := range cfg.Names {
 		if ip, err := netip.ParseAddr(name); err == nil && !ip.IsLoopback() {
 			s.address = name
 			break
@@ -101,6 +108,7 @@ func New(st *store.Store, ca *pki.Authority, version, timezone string, names []s
 	// healthz: процесс жив. readyz: готов работать, то есть база отвечает.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET /readyz", s.ready)
+	mux.HandleFunc("GET /metrics", s.metrics(cfg.MetricsToken))
 
 	for _, route := range []struct {
 		path      string
@@ -127,6 +135,8 @@ func New(st *store.Store, ca *pki.Authority, version, timezone string, names []s
 		{"/switches/{id}/setup", config, config, s.switchSetup},
 		{"/sessions", view, devices, s.sessions},
 		{"/settings", view, config, s.settings},
+		{"/settings/notifications", view, config, s.notifications},
+		{"/settings/nodes", view, config, s.nodes},
 		{"/history", view, -1, s.history},
 		{"/audit", audit, -1, s.audit},
 		{"/admins", admins, admins, s.admins},
@@ -358,6 +368,15 @@ func (p page) Result(result string) string {
 	return text
 }
 
+// Alert возвращает текст уведомления.
+func (p page) Alert(name string, count int) string {
+	text, err := p.r.s.texts.Alert(p.r.lang, name, count)
+	if err != nil {
+		return name
+	}
+	return text
+}
+
 // Seconds показывает точное время для историй.
 func (p page) Seconds(t time.Time) string { return p.format(t, " 15:04:05") }
 
@@ -376,7 +395,12 @@ var functions = template.FuncMap{
 		text, err := p.T(key)
 		return navLink{path, text, p.Path() == path || path != "/" && strings.HasPrefix(p.Path(), path+"/")}, err
 	},
+	"tab": func(p page, path, key string) (navLink, error) {
+		text, err := p.T(key)
+		return navLink{path, text, p.Path() == path}, err
+	},
 	"disconnects": func(p page, list []store.DisconnectRecord) disconnectList { return disconnectList{p, list} },
+	"alertKinds":  func() []string { return store.AlertKinds },
 	"platforms":   func() []string { return store.Platforms },
 	"results":     func() []string { return []string{"accepted", "denied", "observed"} },
 }

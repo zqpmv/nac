@@ -59,6 +59,12 @@ func (c Catalog) T(lang, key string) (string, error) {
 	return text, nil
 }
 
+// Alert возвращает текст уведомления. Число подставляется туда, где для него есть место.
+func (c Catalog) Alert(lang, name string, count int) (string, error) {
+	text, err := c.T(lang, "alert."+name)
+	return strings.ReplaceAll(text, "%d", strconv.Itoa(count)), err
+}
+
 // Known сообщает, поддерживается ли язык.
 func Known(lang string) bool {
 	for _, l := range Languages {

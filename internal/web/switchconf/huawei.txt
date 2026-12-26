@@ -15,14 +15,18 @@ radius local-ip {{.Local}}
 
 radius-server template nac
  radius-server shared-key cipher {{.Secret}}
- radius-server authentication {{.Server}} 1812 weight 80
- radius-server accounting {{.Server}} 1813 weight 80
+{{- range .Servers}}
+ radius-server authentication {{.Address}} 1812 weight {{.Weight}}
+ radius-server accounting {{.Address}} 1813 weight {{.Weight}}
+{{- end}}
  radius-server retransmit 3 timeout 5
  undo radius-server user-name domain-included
  quit
 
 # {{t "setup_switch.authorization"}}
-radius-server authorization {{.Server}} shared-key cipher {{.Secret}}
+{{- range .Servers}}
+radius-server authorization {{.Address}} shared-key cipher {{$.Secret}}
+{{- end}}
 {{- if not .V600}}
 radius-server authorization calling-station-id decode-mac-format ascii hyphen-split common
 {{- end}}

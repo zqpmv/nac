@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // в образе нет системной базы часовых поясов
@@ -25,6 +26,10 @@ type Config struct {
 
 	// Если задан, сервер при запуске регистрирует узел local и кладёт его токен в этот файл.
 	LocalNodeTokenFile string
+
+	MetricsToken string // пусто: показатели Prometheus выключены
+	SyslogURL    string // пусто: журналы не отправляются
+	HistoryDays  int    // сколько дней хранить историю входов и сеансов, 0: всегда
 }
 
 // Load читает настройки. Секреты можно передать файлом: NAC_DATABASE_URL_FILE, NAC_MASTER_KEY_FILE.
@@ -39,6 +44,13 @@ func Load() (Config, error) {
 		LocalNodeTokenFile: os.Getenv("NAC_LOCAL_NODE_TOKEN_FILE"),
 	}
 	var err error
+	if c.HistoryDays, err = strconv.Atoi(env("NAC_HISTORY_DAYS", "365")); err != nil || c.HistoryDays < 0 {
+		return Config{}, errors.New("NAC_HISTORY_DAYS must be a number of days, 0 keeps the history forever")
+	}
+	c.SyslogURL = os.Getenv("NAC_SYSLOG_URL")
+	if c.MetricsToken, err = secret("NAC_METRICS_TOKEN"); err != nil {
+		return Config{}, err
+	}
 	if c.DatabaseURL, err = required("NAC_DATABASE_URL"); err != nil {
 		return Config{}, err
 	}

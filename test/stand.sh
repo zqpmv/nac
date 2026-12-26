@@ -11,8 +11,14 @@ pass=0 fail=0
 
 cleanup() {
   [ "$fail" = 0 ] && [ "${finished:-}" ] || docker compose logs --tail 60 nac radius || true
+  node2 down -v --timeout 3 >/dev/null 2>&1 || true
   docker compose down -v --timeout 3 >/dev/null 2>&1 || true
   rm -rf "$STAND_DIR"
+}
+# Второй узел ставится так же, как на отдельный компьютер.
+node2() {
+  COMPOSE_PROJECT_NAME=nac-stand-node COMPOSE_FILE="compose.node.yml:test/compose.node.yml${STAND_NODE_EXTRA:+:$STAND_NODE_EXTRA}" \
+    NAC_SERVER_URL=https://nac:8443 NAC_NODE_TOKEN="${node_token:-none}" docker compose "$@"
 }
 trap cleanup EXIT
 
@@ -119,6 +125,32 @@ docker compose start --wait postgres nac 2>/dev/null || docker compose up -d --w
 check "events from that time are delivered" "$(eventually "SELECT count(*) >= 3 FROM auth_events WHERE accepted AND node_id = 1 AND at > (SELECT max(at) FROM auth_events WHERE observed)")" yes
 docker compose stop --timeout 3 radius 2>/dev/null
 check "node is stopped: no answer" "$(mab 00e0fc123456 00-e0-fc-12-34-56)" timeout
+
+node_token=$(nac node-add second)
+node2 up -d --build --wait --quiet-pull 2>&1 | tail -2
+check "second node answers instead" "$(docker compose exec -T strict client mab 172.31.250.20 "$strict_secret" 00e0fc123456 00-e0-fc-12-34-56)" 20
+docker compose start --wait radius 2>/dev/null || docker compose up -d --wait --no-build radius 2>/dev/null
+
+# Копия, потеря данных, восстановление.
+docker compose stop --timeout 3 backup 2>/dev/null
+docker compose run --rm -T --no-deps backup once
+file=$(sql "SELECT file FROM backups WHERE error = '' ORDER BY id DESC LIMIT 1")
+docker compose run --rm -T --no-deps --entrypoint cat backup "/backups/$file" > "$STAND_DIR/copy.dump"
+sql "DELETE FROM certificates; DELETE FROM devices"
+synced
+check "devices are lost" "$(mab 00e0fc123456 00-e0-fc-12-34-56)" 99
+# Так выглядит перенос на новый компьютер: у соседнего узла токен, которого нет в копии.
+sql "UPDATE nodes SET token_hash = 'x' WHERE name = 'local'"
+docker compose run --rm -T --no-deps --entrypoint sh nac -c 'echo stale > /run/nac-token/token'
+echo broken > "$STAND_DIR/broken.dump"
+check "a damaged copy is refused" "$(YES=1 ./scripts/restore.sh "$STAND_DIR/broken.dump" >/dev/null 2>&1 && echo restored || echo refused)" refused
+for round in 1 2; do
+  YES=1 ./scripts/restore.sh "$STAND_DIR/copy.dump" > "$STAND_DIR/restore.log" 2>&1 || { cat "$STAND_DIR/restore.log"; exit 1; }
+  synced
+  check "restore $round: printer" "$(mab 00e0fc123456 00-e0-fc-12-34-56)" 20
+  check "restore $round: computer" "$(tls b pc-01)" 30
+done
+check "nodes are connected after the restore" "$(eventually "SELECT count(*) = 2 FROM nodes WHERE last_seen_at > now() - interval '5 seconds'")" yes
 
 finished=1
 echo "Passed $pass, failed $fail"

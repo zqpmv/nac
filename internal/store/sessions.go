@@ -54,6 +54,7 @@ type Disconnect struct {
 // SaveRecords сохраняет сообщения узла. Повторно присланные ничего не меняют.
 func (s *Store) SaveRecords(ctx context.Context, nodeID int64, records []Record) error {
 	batch := &pgx.Batch{}
+	batch.Queue(writeJournal, journalLock)
 	for _, r := range records {
 		switch {
 		case r.Event != nil:

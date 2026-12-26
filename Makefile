@@ -1,4 +1,4 @@
-.PHONY: up down logs test stand check
+.PHONY: up down logs test stand check backup restore
 
 TEST_DB_PORT ?= 55432
 
@@ -14,6 +14,12 @@ down: ## остановить стенд, данные сохраняются
 
 logs:
 	docker compose logs -f
+
+backup: ## создать резервную копию сейчас
+	docker compose run --rm -T --no-deps backup once
+
+restore: ## вернуть базу из копии: make restore FILE=backups/nac-....dump
+	./scripts/restore.sh "$(FILE)"
 
 check:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }

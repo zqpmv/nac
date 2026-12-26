@@ -64,6 +64,9 @@ func (s *Store) audit(ctx context.Context, tx pgx.Tx, a Actor, action, object, d
 	if a.Address.IsValid() {
 		address = &a.Address
 	}
+	if _, err := tx.Exec(ctx, writeJournal, journalLock); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, "INSERT INTO audit_log (admin_id, admin_login, address, action, object, details) VALUES ($1, $2, $3, $4, $5, $6)",
 		id, a.Login, address, action, object, details)
 	return err

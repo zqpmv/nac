@@ -43,4 +43,5 @@
 <thead><tr><th>{{.T "field.time"}}</th><th>MAC</th><th>{{.T "field.switch"}}</th><th>{{.T "disconnects.what"}}</th><th>{{.T "disconnects.who"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
 <tbody>{{range .List}}<tr><td>{{$.Seconds .At}}</td><td><code>{{.MAC}}</code></td><td>{{.Switch}}</td><td>{{$.T (print "disconnects." .Kind)}}</td><td>{{with .Admin}}{{.}}{{else}}{{$.T "disconnects.auto"}}{{end}}</td>
 <td><span class="tag{{if eq .Result "ok"}} ok{{else if ne .Result "waiting"}} bad{{end}}">{{$.Result .Result}}</span></td></tr>{{end}}</tbody></table></div>{{end}}
+{{define "settings-tabs"}}<p class="tabs">{{template "nav" (tab . "/settings" "settings.network")}} {{template "nav" (tab . "/settings/notifications" "settings.notifications")}} {{template "nav" (tab . "/settings/nodes" "settings.nodes")}}</p>{{end}}
 {{define "languages"}}<p class="languages">{{range .Languages}}<a href="?lang={{.}}"{{if eq . $.Lang}} aria-current="true"{{end}} lang="{{.}}">{{$.T (print "language." .)}}</a>{{end}}</p>{{end}}

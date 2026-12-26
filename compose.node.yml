@@ -1,0 +1,28 @@
+# Дополнительный узел RADIUS на отдельном компьютере. Нужны NAC_SERVER_URL и NAC_NODE_TOKEN в .env,
+# их показывает панель: Настройки, Узлы и копии.
+name: nac-node
+
+services:
+  radius:
+    build:
+      context: .
+      target: node
+      args:
+        VERSION: ${NAC_VERSION:-dev}
+    restart: unless-stopped
+    environment:
+      NAC_SERVER_URL: ${NAC_SERVER_URL:?copy it from the panel}
+      NAC_NODE_TOKEN: ${NAC_NODE_TOKEN:?copy it from the panel}
+    volumes:
+      - node-state:/var/lib/nac-node
+    tmpfs:
+      - /run/nac-node:uid=10001,mode=700
+    ports:
+      - "${NAC_RADIUS_PORT:-1812}:1812/udp"
+      - "${NAC_RADIUS_ACCT_PORT:-1813}:1813/udp"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  node-state:

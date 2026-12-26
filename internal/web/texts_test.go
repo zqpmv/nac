@@ -20,7 +20,7 @@ func TestTexts(t *testing.T) {
 	used := map[string]bool{}
 	for _, src := range []struct{ glob, pattern, prefix string }{
 		{"templates/*.html", `\.T "([^"]+)"`, ""},
-		{"templates/*.html", `link \. "[^"]+" "([^"]+)"`, ""},
+		{"templates/*.html", `(?:link|tab) \. "[^"]+" "([^"]+)"`, ""},
 		{"switchconf/*", `t "([a-z._]+)"`, ""},
 		{"enroll/*", `t "([a-z._]+)"`, ""},
 		{"*.go", `"((?:page|error|unit)\.[a-z_]+)"`, ""},
@@ -53,6 +53,12 @@ func TestTexts(t *testing.T) {
 	}
 	for _, p := range store.Platforms {
 		used["platform."+p] = true
+	}
+	for _, k := range store.AlertKinds {
+		used["alert_kind."+k] = true
+	}
+	for name := range store.Alerts {
+		used["alert."+name] = true
 	}
 	for _, l := range i18n.Languages {
 		used["language."+l] = true

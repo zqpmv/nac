@@ -8,6 +8,9 @@ services:
       default:
         ipv4_address: 172.31.250.10
 
+  backup:
+    volumes: ["backups:/backups"]
+
   strict: &client
     build: ./test/client
     entrypoint: [sleep, infinity]
@@ -27,6 +30,9 @@ services:
     networks:
       default:
         ipv4_address: 172.31.250.13
+
+volumes:
+  backups:
 
 networks:
   default:
