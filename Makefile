@@ -1,4 +1,4 @@
-.PHONY: up down logs test check
+.PHONY: up down logs test stand check
 
 TEST_DB_PORT ?= 55432
 
@@ -21,3 +21,6 @@ test: check ## все тесты на временной базе в Docker
 	@trap 'docker stop nac-test-db >/dev/null' EXIT; \
 	until docker exec nac-test-db pg_isready -q -h 127.0.0.1; do sleep 0.5; done; \
 	NAC_TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:$(TEST_DB_PORT)/postgres go test -race -count=1 ./...
+
+stand: ## сквозная проверка с настоящим FreeRADIUS и клиентом 802.1X, коммутатор не нужен
+	./test/stand.sh

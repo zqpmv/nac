@@ -7,27 +7,61 @@ import (
 	"net"
 	"os"
 	"strings"
+	"time"
+	_ "time/tzdata" // в образе нет системной базы часовых поясов
 )
 
 type Config struct {
 	DatabaseURL string
 	ListenAddr  string
+	NodeAddr    string // адрес, на который приходят узлы RADIUS
+	MasterKey   string
+	Timezone    string // по этому времени работают расписания в политиках
+
+	// Если задан, сервер при запуске регистрирует узел local и кладёт его токен в этот файл.
+	LocalNodeTokenFile string
 }
 
-// Load читает настройки. Секреты можно передать файлом: NAC_DATABASE_URL_FILE.
+// Load читает настройки. Секреты можно передать файлом: NAC_DATABASE_URL_FILE, NAC_MASTER_KEY_FILE.
 func Load() (Config, error) {
-	url, err := secret("NAC_DATABASE_URL")
-	if err != nil {
+	c := Config{
+		ListenAddr:         listenAddr(),
+		NodeAddr:           env("NAC_NODE_LISTEN_ADDR", ":8443"),
+		Timezone:           env("NAC_TIMEZONE", "UTC"),
+		LocalNodeTokenFile: os.Getenv("NAC_LOCAL_NODE_TOKEN_FILE"),
+	}
+	var err error
+	if c.DatabaseURL, err = required("NAC_DATABASE_URL"); err != nil {
 		return Config{}, err
 	}
-	if url == "" {
-		return Config{}, errors.New("NAC_DATABASE_URL is not set")
+	if c.MasterKey, err = required("NAC_MASTER_KEY"); err != nil {
+		return Config{}, err
 	}
-	addr := listenAddr()
-	if _, _, err := net.SplitHostPort(addr); err != nil {
+	if _, _, err := net.SplitHostPort(c.ListenAddr); err != nil {
 		return Config{}, fmt.Errorf("NAC_LISTEN_ADDR: %w", err)
 	}
-	return Config{DatabaseURL: url, ListenAddr: addr}, nil
+	if _, _, err := net.SplitHostPort(c.NodeAddr); err != nil {
+		return Config{}, fmt.Errorf("NAC_NODE_LISTEN_ADDR: %w", err)
+	}
+	if _, err := time.LoadLocation(c.Timezone); err != nil {
+		return Config{}, fmt.Errorf("NAC_TIMEZONE: %w", err)
+	}
+	return c, nil
+}
+
+type NodeConfig struct{ ServerURL, Token string }
+
+// LoadNode читает настройки узла RADIUS.
+func LoadNode() (NodeConfig, error) {
+	token, err := required("NAC_NODE_TOKEN")
+	if err != nil {
+		return NodeConfig{}, err
+	}
+	url := os.Getenv("NAC_SERVER_URL")
+	if url == "" {
+		return NodeConfig{}, errors.New("NAC_SERVER_URL is not set")
+	}
+	return NodeConfig{url, token}, nil
 }
 
 // LocalURL возвращает адрес этого же сервера для проверки изнутри контейнера.
@@ -42,11 +76,21 @@ func LocalURL(path string) (string, error) {
 	return "http://" + net.JoinHostPort(host, port) + path, nil
 }
 
-func listenAddr() string {
-	if v := os.Getenv("NAC_LISTEN_ADDR"); v != "" {
+func listenAddr() string { return env("NAC_LISTEN_ADDR", ":8080") }
+
+func env(name, def string) string {
+	if v := os.Getenv(name); v != "" {
 		return v
 	}
-	return ":8080"
+	return def
+}
+
+func required(name string) (string, error) {
+	v, err := secret(name)
+	if err == nil && v == "" {
+		err = fmt.Errorf("%s is not set", name)
+	}
+	return v, err
 }
 
 func secret(name string) (string, error) {

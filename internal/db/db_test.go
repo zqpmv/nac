@@ -2,58 +2,15 @@ package db
 
 import (
 	"context"
-	"os"
-	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/zqpmv/nac/internal/db/dbtest"
 )
 
-// testPool создаёт отдельную пустую базу для теста.
-func testPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	url := os.Getenv("NAC_TEST_DATABASE_URL")
-	if url == "" {
-		if os.Getenv("CI") != "" {
-			t.Fatal("NAC_TEST_DATABASE_URL is not set")
-		}
-		t.Skip("NAC_TEST_DATABASE_URL is not set")
-	}
-	ctx := context.Background()
-	admin, err := pgx.Connect(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := pgx.Identifier{"nac_" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "_"))}.Sanitize()
-	for _, q := range []string{"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)", "CREATE DATABASE " + name} {
-		if _, err := admin.Exec(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.ConnConfig.Database = strings.Trim(name, `"`)
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		pool.Close()
-		if _, err := admin.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
-			t.Error(err)
-		}
-		admin.Close(ctx)
-	})
-	return pool
-}
-
 func TestMigrateConcurrentAndRepeated(t *testing.T) {
-	pool, ctx := testPool(t), context.Background()
+	pool, ctx := dbtest.New(t), context.Background()
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
@@ -74,7 +31,7 @@ func TestMigrateConcurrentAndRepeated(t *testing.T) {
 }
 
 func TestMigrateRefusesNewerSchema(t *testing.T) {
-	pool, ctx := testPool(t), context.Background()
+	pool, ctx := dbtest.New(t), context.Background()
 	if err := Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +44,7 @@ func TestMigrateRefusesNewerSchema(t *testing.T) {
 }
 
 func TestSchemaRules(t *testing.T) {
-	pool, ctx := testPool(t), context.Background()
+	pool, ctx := dbtest.New(t), context.Background()
 	if err := Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
