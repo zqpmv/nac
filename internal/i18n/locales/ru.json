@@ -1,0 +1,10 @@
+{
+  "app.title": "Контроль доступа к сети",
+  "language.switch": "Язык",
+  "status.database": "База данных",
+  "status.database.ok": "работает",
+  "status.database.fail": "недоступна",
+  "status.server": "Сервер",
+  "status.server.ok": "работает",
+  "status.version": "Версия"
+}
