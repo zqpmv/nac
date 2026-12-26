@@ -1,6 +1,6 @@
 {{define "content"}}
 <p>{{.T "setup_switch.intro" .Data.Switch.Name (.T (print "platform." .Data.Switch.Platform))}}</p>
-<form method="post" action="{{.Path}}" class="fields">
+<section class="panel"><form method="post" action="{{.Path}}" class="fields">
   <label>{{.T "setup_switch.server"}}<input name="server" value="{{.Data.Server}}" required autocomplete="off" spellcheck="false"></label>
   <p class="hint">{{.T "setup_switch.server_hint"}}</p>
   <label>{{.T "setup_switch.second"}}<input name="second" value="{{.Data.Second}}" autocomplete="off" spellcheck="false"></label>
@@ -11,7 +11,7 @@
     {{range .Data.VLANs}}<option value="{{.ID}}"{{if eq .ID $.Data.Fallback}} selected{{end}}>VLAN {{.ID}} {{.Name}}</option>{{end}}</select></label>
   <p class="hint">{{.T "setup_switch.secret_hint"}}</p>
   <button>{{.T "setup_switch.submit"}}</button>
-</form>
+</form></section>
 {{with .Data.Commands}}<section><h2>{{$.T "setup_switch.commands"}}</h2>
 <p class="alert">{{$.T "setup_switch.warning"}}</p>
 <pre class="select">{{.}}</pre></section>{{end}}

@@ -120,6 +120,7 @@ func New(st *store.Store, ca *pki.Authority, cfg Config) (http.Handler, error) {
 		{"/verify", pending, pending, s.verify},
 		{"/logout", -1, view, s.logout},
 		{"/{$}", view, -1, s.overview},
+		{"/search", view, -1, s.search},
 		{"/devices", view, -1, s.deviceList},
 		{"/devices/new", devices, devices, s.deviceNew},
 		{"/devices/import", devices, devices, s.deviceImport},
@@ -344,6 +345,20 @@ func (p page) format(t time.Time, clock string) string {
 	return t.In(p.r.s.location).Format(date + clock)
 }
 
+// Clock показывает час на графике.
+func (p page) Clock(t time.Time) string { return t.In(p.r.s.location).Format("15:04") }
+
+// Past сообщает, что срок уже прошёл. Без срока он не проходит никогда.
+func (p page) Past(t *time.Time) bool { return t != nil && t.Before(time.Now()) }
+
+func (p page) Add(a, b int) int { return a + b }
+
+// Help подсказывает, что делать с таким решением. Для незнакомых кодов подсказки нет.
+func (p page) Help(reason string) string {
+	text, _ := p.r.s.texts.T(p.r.lang, "help."+reason)
+	return text
+}
+
 // Bytes показывает объём данных.
 func (p page) Bytes(n int64) (string, error) {
 	units := []string{"unit.b", "unit.kb", "unit.mb", "unit.gb", "unit.tb"}
@@ -380,29 +395,78 @@ func (p page) Alert(name string, count int) string {
 // Seconds показывает точное время для историй.
 func (p page) Seconds(t time.Time) string { return p.format(t, " 15:04:05") }
 
-type navLink struct {
-	Path, Text string
-	Current    bool
+// Parent возвращает раздел, которому принадлежит страница. Для самих разделов и главной его нет.
+func (p page) Parent() (*navLink, error) {
+	section, rest, _ := strings.Cut(strings.TrimPrefix(p.Path(), "/"), "/")
+	key, ok := map[string]string{"devices": "page.devices", "policies": "page.policies", "switches": "page.switches"}[section]
+	if !ok || rest == "" || !p.CanView() {
+		return nil, nil
+	}
+	text, err := p.T(key)
+	return &navLink{Path: "/" + section, Text: text}, err
 }
 
-type disconnectList struct {
+// Health показывает в шапке, сколько узлов RADIUS на связи. Из-за него страница не должна ломаться.
+func (p page) Health() *health {
+	nodes, err := p.r.s.store.Nodes(p.r.Context())
+	if err != nil {
+		slog.Error("node state is unavailable", "err", err)
+		return nil
+	}
+	var h health
+	for _, n := range nodes {
+		if n.Enabled {
+			h.Total++
+			if n.Online {
+				h.Online++
+			}
+		}
+	}
+	return &h
+}
+
+type health struct{ Online, Total int }
+
+func (h health) OK() bool { return h.Total > 0 && h.Online == h.Total }
+
+type navLink struct {
+	Path, Text, Icon string
+	Current          bool
+}
+
+// refresher описывает блок страницы, который обновляется сам.
+type refresher struct {
+	ID, URL string
+	Seconds int
+}
+
+// listData передаёт общей таблице её строки вместе со страницей.
+type listData struct {
 	page
-	List []store.DisconnectRecord
+	List any
 }
 
 var functions = template.FuncMap{
-	"link": func(p page, path, key string) (navLink, error) {
+	"link": func(p page, path, key, icon string) (navLink, error) {
 		text, err := p.T(key)
-		return navLink{path, text, p.Path() == path || path != "/" && strings.HasPrefix(p.Path(), path+"/")}, err
+		// Разделы внутри /settings стоят в меню отдельно.
+		current := p.Path() == path || path != "/" && path != "/settings" && strings.HasPrefix(p.Path(), path+"/")
+		return navLink{path, text, icon, current}, err
 	},
-	"tab": func(p page, path, key string) (navLink, error) {
-		text, err := p.T(key)
-		return navLink{path, text, p.Path() == path}, err
+	"refresh": func(id, url string, seconds int) refresher { return refresher{id, url, seconds} },
+	"icon":    icon,
+	"list": func(p, list any) (listData, error) {
+		switch p := p.(type) {
+		case page:
+			return listData{p, list}, nil
+		case listData: // таблица внутри таблицы
+			return listData{p.page, list}, nil
+		}
+		return listData{}, fmt.Errorf("list: unexpected %T", p)
 	},
-	"disconnects": func(p page, list []store.DisconnectRecord) disconnectList { return disconnectList{p, list} },
-	"alertKinds":  func() []string { return store.AlertKinds },
-	"platforms":   func() []string { return store.Platforms },
-	"results":     func() []string { return []string{"accepted", "denied", "observed"} },
+	"alertKinds": func() []string { return store.AlertKinds },
+	"platforms":  func() []string { return store.Platforms },
+	"results":    func() []string { return []string{"accepted", "denied", "observed"} },
 }
 
 func parsePages() (map[string]*template.Template, error) {

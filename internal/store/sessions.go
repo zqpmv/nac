@@ -164,16 +164,18 @@ const sessionSelect = `SELECT x.id, coalesce(sw.name, host(x.switch_address)), c
 const endedSQL = "x.ended_at IS NOT NULL OR x.updated_at < now() - interval '35 minutes'"
 
 type SessionFilter struct {
-	Search string
-	Ended  bool
-	Before int64
+	Search   string
+	DeviceID int64 // 0: все устройства
+	Ended    bool
+	Before   int64
 }
 
 // DeviceSessions возвращает сеансы от новых к старым.
 func (s *Store) DeviceSessions(ctx context.Context, f SessionFilter) (out []ActiveSession, more bool, err error) {
 	rows, err := s.pool.Query(ctx, sessionSelect+`WHERE (`+endedSQL+`) = $3 AND ($4 = 0 OR x.id < $4)
+			AND ($6 = 0 OR d.id = $6)
 			AND ($1 = '' OR x.identity ILIKE $1 OR d.name ILIKE $1 OR sw.name ILIKE $1 OR host(x.ip) LIKE $1 OR replace(x.mac::text, ':', '') LIKE $2)
-		ORDER BY x.id DESC LIMIT $5`, append(searchArgs(f.Search), f.Ended, f.Before, PageSize+1)...)
+		ORDER BY x.id DESC LIMIT $5`, append(searchArgs(f.Search), f.Ended, f.Before, PageSize+1, f.DeviceID)...)
 	if err != nil {
 		return nil, false, err
 	}

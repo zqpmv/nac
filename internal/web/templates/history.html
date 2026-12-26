@@ -1,21 +1,16 @@
 {{define "content"}}
-<form method="get" action="/history" class="inline bar" role="search">
-  <input type="search" name="q" value="{{.Data.Filter.Search}}" placeholder="{{.T "history.search"}}" aria-label="{{.T "history.search"}}">
-  <select name="result" aria-label="{{.T "policies.result"}}"><option value="">{{.T "history.all"}}</option>
-    {{range $v := results}}<option value="{{$v}}"{{if eq $v $.Data.Filter.Result}} selected{{end}}>{{$.T (print "history." $v)}}</option>{{end}}</select>
+{{$q := .Data.Filter.Search}}
+<p class="tabs"><a href="/history?q={{$q}}"{{if not .Data.Filter.Result}} aria-current="page"{{end}}>{{.T "history.all"}}</a>{{range $v := results}}<a href="/history?result={{$v}}&amp;q={{$q}}"{{if eq $v $.Data.Filter.Result}} aria-current="page"{{end}}>{{$.T (print "history." $v)}}</a>{{end}}</p>
+<form method="get" action="/history" class="filter" role="search">
+  {{with .Data.Filter.Result}}<input type="hidden" name="result" value="{{.}}">{{end}}
+  <input type="search" name="q" value="{{$q}}" placeholder="{{.T "history.search"}}" aria-label="{{.T "history.search"}}">
   <button class="secondary">{{.T "action.find"}}</button>
+  {{if $q}}<a href="/history">{{.T "action.reset"}}</a>{{end}}
+  {{if .Data.Refresh}}<span class="live"><span class="dot ok"></span>{{.T "live"}}</span>{{end}}
 </form>
-<div id="events"{{with .Data.Refresh}} hx-get="{{.}}" hx-trigger="every 10s" hx-select="#events" hx-swap="outerHTML" hx-target="this" hx-push-url="false" hx-headers='{"X-Auto-Refresh":"1"}'{{end}}>
-{{if .Data.Events}}<div class="table"><table>
-<thead><tr><th>{{.T "field.time"}}</th><th>{{.T "policies.result"}}</th><th>{{.T "field.device"}}</th><th>MAC</th><th>{{.T "history.place"}}</th><th>VLAN</th><th>{{.T "history.reason"}}</th></tr></thead>
-<tbody>{{range .Data.Events}}<tr>
-  <td>{{$.Seconds .At}}</td>
-  <td>{{if .Observed}}<span class="tag">{{$.T "result.observed"}}</span>{{else if .Accepted}}<span class="tag ok">{{$.T "result.accepted"}}</span>{{else}}<span class="tag bad">{{$.T "result.denied"}}</span>{{end}}</td>
-  <td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}">{{.DeviceName}}</a>{{else}}{{.Identity}}{{end}}</td>
-  <td><code>{{.MAC}}</code></td><td>{{.Switch}}{{with .Port}}, {{.}}{{end}}</td><td>{{if .VLAN}}{{.VLAN}}{{end}}</td>
-  <td>{{$.Code "reason." .Reason}}{{with .PolicyName}} ({{.}}){{end}}</td>
-</tr>{{end}}</tbody></table></div>
-{{else}}<p class="empty">{{.T "history.empty"}}</p>{{end}}
+<div id="events">{{with .Data.Refresh}}{{template "refresh" (refresh "events" . 10)}}{{end}}
+{{if .Data.Events}}{{template "events" (list . .Data.Events)}}
+{{else}}<div class="empty"><p>{{.T "history.empty"}}</p>{{if not (or $q .Data.Filter.Result)}}<p>{{.T "history.first"}}</p>{{end}}</div>{{end}}
 {{with .Data.Next}}<p class="pages"><a href="{{.}}">{{$.T "action.older"}}</a></p>{{end}}
 </div>
 {{end}}

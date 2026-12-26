@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="table"><table>
-<thead><tr><th>{{.T "field.time"}}</th><th>{{.T "field.admin"}}</th><th>{{.T "field.address"}}</th><th>{{.T "audit.action"}}</th><th>{{.T "audit.object"}}</th><th>{{.T "audit.details"}}</th></tr></thead>
-<tbody>{{range .Data.Records}}<tr><td>{{$.Seconds .At}}</td><td>{{.Login}}</td><td>{{.Address}}</td><td>{{$.Code "event." .Action}}</td><td>{{.Object}}</td><td class="wrap hint">{{.Details}}</td></tr>{{end}}</tbody>
+<thead><tr><th>{{.T "field.time"}}</th><th>{{.T "field.admin"}}</th><th>{{.T "audit.action"}}</th><th>{{.T "audit.object"}}</th><th>{{.T "audit.details"}}</th></tr></thead>
+<tbody>{{range .Data.Records}}<tr><td class="num">{{$.Seconds .At}}</td><td data-l="{{$.T "field.admin"}}">{{.Login}}{{with .Address}}<br><code class="hint">{{.}}</code>{{end}}</td><td data-l="{{$.T "audit.action"}}">{{$.Code "event." .Action}}</td><td data-l="{{$.T "audit.object"}}" class="wrap">{{.Object}}</td><td data-l="{{$.T "audit.details"}}" class="wrap hint">{{.Details}}</td></tr>{{end}}</tbody>
 </table></div>
 {{with .Data.Next}}<p class="pages"><a href="{{.}}">{{$.T "action.older"}}</a></p>{{end}}
 {{end}}

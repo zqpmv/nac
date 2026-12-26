@@ -20,7 +20,7 @@ func TestTexts(t *testing.T) {
 	used := map[string]bool{}
 	for _, src := range []struct{ glob, pattern, prefix string }{
 		{"templates/*.html", `\.T "([^"]+)"`, ""},
-		{"templates/*.html", `(?:link|tab) \. "[^"]+" "([^"]+)"`, ""},
+		{"templates/*.html", `link \. "[^"]+" "([^"]+)"`, ""},
 		{"switchconf/*", `t "([a-z._]+)"`, ""},
 		{"enroll/*", `t "([a-z._]+)"`, ""},
 		{"*.go", `"((?:page|error|unit)\.[a-z_]+)"`, ""},
@@ -28,6 +28,7 @@ func TestTexts(t *testing.T) {
 		{"../store/*.go", `(?:UserError\(|ImportError\{\w+, )"([a-z_]+)"`, "error."},
 		{"../store/*.go", `\ba, "([a-z]+\.[a-z_]+)"|"(login(?:\.failed)?)", ""`, "event."},
 		{"../access/access.go", `Reason\w+\s+= "([a-z_]+)"`, "reason."},
+		{"../access/access.go", `Reason\w+\s+= "([a-z_]+)"`, "help."},
 	} {
 		paths, _ := filepath.Glob(src.glob)
 		found := 0

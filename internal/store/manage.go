@@ -471,6 +471,7 @@ type Switch struct {
 	RequireMessageAuthenticator bool
 	Enabled                     bool
 	Platform                    string
+	LastSeen                    *time.Time // последний запрос доступа с этого коммутатора
 }
 
 const (
@@ -481,7 +482,8 @@ const (
 
 var Platforms = []string{PlatformHuaweiV200, PlatformHuaweiV600, PlatformOther}
 
-const switchSelect = "SELECT id, name, address, require_message_authenticator, enabled, platform FROM switches "
+const switchSelect = `SELECT id, name, address, require_message_authenticator, enabled, platform,
+		(SELECT max(at) FROM auth_events WHERE switch_address = switches.address) FROM switches `
 
 func (s *Store) Switches(ctx context.Context) ([]Switch, error) {
 	rows, err := s.pool.Query(ctx, switchSelect+"ORDER BY name")
@@ -745,14 +747,15 @@ type HistoryEvent struct {
 	Reason     string
 }
 
-// History возвращает записи от новых к старым. more сообщает, что есть ещё.
-func (s *Store) History(ctx context.Context, f HistoryFilter) (out []HistoryEvent, more bool, err error) {
-	rows, err := s.pool.Query(ctx, `SELECT e.id, e.at, e.accepted, e.observed, e.auth_method, e.identity, coalesce(e.mac::text, ''),
+const historySelect = `SELECT e.id, e.at, e.accepted, e.observed, e.auth_method, e.identity, coalesce(e.mac::text, ''),
 			coalesce(e.device_id, 0), coalesce(d.name, ''), coalesce(p.name, ''), coalesce(s.name, host(e.switch_address), ''), e.port,
 			coalesce(e.vlan_id, 0), e.reason
 		FROM auth_events e LEFT JOIN devices d ON d.id = e.device_id LEFT JOIN policies p ON p.id = e.policy_id
-			LEFT JOIN switches s ON s.address = e.switch_address
-		WHERE ($1 = '' OR e.identity ILIKE $1 OR d.name ILIKE $1 OR s.name ILIKE $1 OR replace(e.mac::text, ':', '') LIKE $2)
+			LEFT JOIN switches s ON s.address = e.switch_address `
+
+// History возвращает записи от новых к старым. more сообщает, что есть ещё.
+func (s *Store) History(ctx context.Context, f HistoryFilter) (out []HistoryEvent, more bool, err error) {
+	rows, err := s.pool.Query(ctx, historySelect+`WHERE ($1 = '' OR e.identity ILIKE $1 OR d.name ILIKE $1 OR s.name ILIKE $1 OR replace(e.mac::text, ':', '') LIKE $2)
 			AND ($3 = '' OR $3 = 'accepted' AND e.accepted AND NOT e.observed OR $3 = 'denied' AND NOT e.accepted OR $3 = 'observed' AND e.observed)
 			AND ($4 = 0 OR e.id < $4)
 		ORDER BY e.id DESC LIMIT $5`, append(searchArgs(f.Search), f.Result, f.Before, PageSize+1)...)
@@ -764,6 +767,17 @@ func (s *Store) History(ctx context.Context, f HistoryFilter) (out []HistoryEven
 		out, more = out[:PageSize], true
 	}
 	return out, more, err
+}
+
+// DeviceHistory возвращает последние входы устройства, в том числе с его MAC-адресом до того, как его завели.
+func (s *Store) DeviceHistory(ctx context.Context, device int64, limit int) ([]HistoryEvent, error) {
+	rows, err := s.pool.Query(ctx, historySelect+`WHERE e.id IN (SELECT id FROM auth_events WHERE device_id = $1
+			UNION SELECT a.id FROM auth_events a JOIN devices x ON x.mac = a.mac WHERE x.id = $1)
+		ORDER BY e.id DESC LIMIT $2`, device, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[HistoryEvent])
 }
 
 type AuditRecord struct {
@@ -810,11 +824,28 @@ type ExpiringCertificate struct {
 	Expires  time.Time
 }
 
+// HourCount считает входы за один час.
+type HourCount struct {
+	At                         time.Time
+	Accepted, Observed, Denied int
+}
+
+func (h HourCount) Total() int { return h.Accepted + h.Observed + h.Denied }
+
+// SetupSteps отмечает, что уже сделано после установки.
+type SetupSteps struct {
+	VLAN, Switch, Device, Policy, Connected bool
+}
+
+func (s SetupSteps) Done() bool { return s.VLAN && s.Switch && s.Device && s.Policy && s.Connected }
+
 type Overview struct {
 	Devices, Online, Accepted, Denied, Observed int // входы за сутки
 	Nodes                                       []Node
 	Unknown                                     []UnknownDevice
 	Expiring                                    []ExpiringCertificate
+	Hours                                       []HourCount // последние 24 часа, текущий последним
+	Steps                                       SetupSteps
 }
 
 func (s *Store) Overview(ctx context.Context) (out Overview, err error) {
@@ -823,7 +854,23 @@ func (s *Store) Overview(ctx context.Context) (out Overview, err error) {
 		FROM auth_events WHERE at > now() - interval '24 hours'`).Scan(&out.Devices, &out.Online, &out.Accepted, &out.Denied, &out.Observed); err != nil {
 		return out, err
 	}
+	if err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM vlans), EXISTS (SELECT FROM switches), EXISTS (SELECT FROM devices),
+			EXISTS (SELECT FROM policies WHERE enabled), EXISTS (SELECT FROM auth_events WHERE accepted)`).Scan(
+		&out.Steps.VLAN, &out.Steps.Switch, &out.Steps.Device, &out.Steps.Policy, &out.Steps.Connected); err != nil {
+		return out, err
+	}
 	if out.Nodes, err = s.Nodes(ctx); err != nil {
+		return out, err
+	}
+	hours, err := s.pool.Query(ctx, `SELECT h, count(e.id) FILTER (WHERE e.accepted AND NOT e.observed), count(e.id) FILTER (WHERE e.observed),
+			count(e.id) FILTER (WHERE NOT e.accepted)
+		FROM generate_series(date_trunc('hour', now()) - interval '23 hours', date_trunc('hour', now()), interval '1 hour') h
+		LEFT JOIN auth_events e ON e.at >= h AND e.at < h + interval '1 hour' AND e.at >= date_trunc('hour', now()) - interval '23 hours'
+		GROUP BY h ORDER BY h`)
+	if err != nil {
+		return out, err
+	}
+	if out.Hours, err = pgx.CollectRows(hours, pgx.RowToStructByPos[HourCount]); err != nil {
 		return out, err
 	}
 	// Незнакомые устройства за неделю, которые так и не завели.

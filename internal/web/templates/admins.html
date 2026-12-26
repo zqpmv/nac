@@ -8,7 +8,7 @@
   <select name="role" aria-label="{{$.T "admins.role"}}">{{range $.Data.Roles}}<option value="{{.}}"{{if eq . $a.Role}} selected{{end}}>{{$.T (print "role." .)}}</option>{{end}}</select>
   <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}> {{$.T "state.enabled"}}</label>
   <button class="secondary">{{$.T "action.save"}}</button></form></td>{{end}}
-<td>{{if .HasTOTP}}<span class="tag ok">{{$.T "admins.totp_on"}}</span>{{else}}<span class="tag">{{$.T "admins.totp_off"}}</span>{{end}}</td>
+<td data-l="TOTP">{{if .HasTOTP}}<span class="tag ok">{{$.T "admins.totp_on"}}</span>{{else}}<span class="tag">{{$.T "admins.totp_off"}}</span>{{end}}</td>
 <td>{{if ne .ID $.Admin.ID}}<div class="inline">
   <form method="post" action="/admins" hx-confirm="{{$.T "admins.reset_confirm" .Login}}"><input type="hidden" name="action" value="reset"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="login" value="{{.Login}}"><button class="plain">{{$.T "admins.reset"}}</button></form>
   <form method="post" action="/admins" hx-confirm="{{$.T "admins.delete_confirm" .Login}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="plain">{{$.T "action.delete"}}</button></form></div>{{end}}</td></tr>{{end}}</tbody>
