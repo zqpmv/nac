@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 
+	"github.com/zqpmv/nac/internal/background"
 	"github.com/zqpmv/nac/internal/config"
 	"github.com/zqpmv/nac/internal/db"
 	"github.com/zqpmv/nac/internal/node"
@@ -135,7 +136,7 @@ func serve(ctx context.Context, _ []string) error {
 			return err
 		}
 	}
-	panel, err := web.New(st, ca, version, cfg.Timezone, cfg.Names())
+	panel, err := web.New(st, ca, web.Config{Version: version, Timezone: cfg.Timezone, Names: cfg.Names(), MetricsToken: cfg.MetricsToken})
 	if err != nil {
 		return err
 	}
@@ -146,7 +147,10 @@ func serve(ctx context.Context, _ []string) error {
 	nodeServer := newServer(cfg.NodeAddr, nodeapi.NewHandler(st, ca))
 	nodeServer.TLSConfig = nodeapi.ServerTLS(ca, pki.ServerName)
 
-	errc := make(chan error, 2)
+	errc := make(chan error, 3)
+	go func() {
+		errc <- background.Run(ctx, st, ca, background.Config{SyslogURL: cfg.SyslogURL, HistoryDays: cfg.HistoryDays})
+	}()
 	go func() { errc <- webServer.ListenAndServeTLS("", "") }()
 	go func() { errc <- nodeServer.ListenAndServeTLS("", "") }()
 	if needed, err := st.NeedsSetup(ctx); err != nil {
@@ -158,7 +162,9 @@ func serve(ctx context.Context, _ []string) error {
 
 	select {
 	case err := <-errc:
-		return err
+		if ctx.Err() == nil {
+			return err
+		}
 	case <-ctx.Done():
 	}
 	slog.Info("server stopping")
@@ -190,12 +196,17 @@ func newServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
-// registerLocalNode выдаёт токен узлу, который стоит рядом с сервером. Существующий файл не трогает.
+// registerLocalNode выдаёт токен узлу, который стоит рядом с сервером. Действующий токен не меняет, а после
+// восстановления базы из копии выдаёт новый.
 func registerLocalNode(ctx context.Context, st *store.Store, ca *pki.Authority, path string) error {
-	if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
-		return nil
+	if b, err := os.ReadFile(path); err == nil {
+		if secret, ok := nodeapi.TokenSecret(string(b), ca.Fingerprint()); ok {
+			if _, err := st.AuthenticateNode(ctx, secret); !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
 	}
-	secret, err := st.AddNode(ctx, "local")
+	secret, err := st.AddNode(ctx, store.LocalNode)
 	if err != nil {
 		return err
 	}

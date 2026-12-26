@@ -18,6 +18,7 @@ var switchTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 type setupPage struct {
 	Switch   store.Switch
 	Server   string
+	Second   string // второй узел RADIUS, необязательно
 	Ports    string
 	Fallback int
 	VLANs    []store.VLAN
@@ -44,7 +45,8 @@ func (s *server) switchSetup(r *request) error {
 	if !r.post() {
 		return r.render("switch_setup", "page.switch_setup", data)
 	}
-	data.Server, data.Ports, data.Fallback = strings.TrimSpace(r.FormValue("server")), r.FormValue("ports"), int(r.number("fallback"))
+	data.Server, data.Second = strings.TrimSpace(r.FormValue("server")), strings.TrimSpace(r.FormValue("second"))
+	data.Ports, data.Fallback = r.FormValue("ports"), int(r.number("fallback"))
 	if data.Commands, err = s.switchCommands(r, data); err != nil {
 		return r.invalid(err, "switch_setup", "page.switch_setup", data)
 	}
@@ -52,9 +54,20 @@ func (s *server) switchSetup(r *request) error {
 }
 
 func (s *server) switchCommands(r *request, p setupPage) (string, error) {
-	server, err := netip.ParseAddr(p.Server)
-	if err != nil || server.IsLoopback() || server.Zone() != "" {
-		return "", store.UserError("address")
+	type radius struct {
+		Address netip.Addr
+		Weight  int // коммутатор выбирает сервер с большим весом
+	}
+	servers := []radius{}
+	for i, v := range []string{p.Server, p.Second} {
+		if i > 0 && v == "" {
+			continue
+		}
+		address, err := netip.ParseAddr(v)
+		if err != nil || address.IsLoopback() || address.Zone() != "" || i > 0 && address == servers[0].Address {
+			return "", store.UserError("address")
+		}
+		servers = append(servers, radius{address, 80 - 40*i})
 	}
 	ports, ok := expandPorts(p.Ports)
 	if !ok {
@@ -88,7 +101,7 @@ func (s *server) switchCommands(r *request, p setupPage) (string, error) {
 	var out bytes.Buffer
 	err = t.ExecuteTemplate(&out, "huawei.txt", map[string]any{
 		"V600": p.Switch.Platform == store.PlatformHuaweiV600, "Name": p.Switch.Name, "Local": p.Switch.Address,
-		"Server": server, "Secret": secret, "VLANs": vlans, "Fallback": p.Fallback, "Ports": ports,
+		"Servers": servers, "Secret": secret, "VLANs": vlans, "Fallback": p.Fallback, "Ports": ports,
 	})
 	return out.String(), err
 }

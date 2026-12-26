@@ -50,7 +50,7 @@ func newPanel(t *testing.T) *panel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(st, ca, "test", "Asia/Jerusalem", []string{"localhost", "192.0.2.100"})
+	h, err := New(st, ca, Config{Version: "test", Timezone: "Asia/Jerusalem", Names: []string{"localhost", "192.0.2.100"}, MetricsToken: "metrics-token"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,10 +329,76 @@ func TestSessionsAndSwitchSetup(t *testing.T) {
 	if _, _, body := b.get(setup); !strings.Contains(body, `value="192.0.2.100"`) {
 		t.Error("server address is not filled in")
 	}
-	body := b.want(200, setup, "", setup, "server", "192.0.2.100", "ports", "GE1/0/1-3, GE1/0/9", "fallback", "11")
-	if !containsAll(body, []string{"radius local-ip 192.0.2.1\n", "vlan batch 10 11 12 13 14 15 16 17 18 19\nvlan batch 20 21\n", "interface GE1/0/3\n",
+	body := b.want(200, setup, "", setup, "server", "192.0.2.100", "second", "192.0.2.101", "ports", "GE1/0/1-3, GE1/0/9", "fallback", "11")
+	if !containsAll(body, []string{"radius local-ip 192.0.2.1\n", "vlan batch 10 11 12 13 14 15 16 17 18 19\nvlan batch 20 21\n", "interface GE1/0/3\n", "authentication 192.0.2.101 1812 weight 40\n", "radius-server authorization 192.0.2.101 shared-key",
 		"interface GE1/0/9\n", " port hybrid untagged vlan 20 21\n", "authorize vlan 11\n", "Держите открытой консоль"}) || strings.Contains(body, "GE1/0/4") {
 		t.Errorf("commands:\n%s", body)
+	}
+}
+
+func TestNotificationSettings(t *testing.T) {
+	b, _ := newPanel(t).owner()
+	const path = "/settings/notifications"
+	save := func(status int, text string, form ...string) {
+		t.Helper()
+		b.want(status, path, text, path, append([]string{"action", "save", "language", "ru", "kind", "nodes"}, form...)...)
+	}
+	b.want(422, path, "Сначала включите", path, "action", "test")
+	save(422, "Адрес Gotify должен", "enabled", "1", "url", "ftp://x", "token", "secret-token")
+	save(422, "Укажите токен", "enabled", "1", "url", "https://gotify.example.com")
+	save(200, "Сохранено", "enabled", "1", "url", "https://gotify.example.com/", "token", "secret-token")
+	save(200, "Сохранено", "enabled", "1", "url", "https://gotify.example.com")
+	// Прежний токен нельзя отправить на другой сервер.
+	save(422, "Укажите токен", "enabled", "1", "url", "https://evil.example.com")
+	b.want(200, path, "Уведомления работают.", path, "action", "test")
+	if _, _, body := b.get(path); strings.Contains(body, "secret-token") {
+		t.Error("the token is shown")
+	}
+	if _, _, body := b.get("/audit"); strings.Contains(body, "secret-token") || !strings.Contains(body, "уведомления настроены") {
+		t.Error("audit log")
+	}
+}
+
+func TestNodesPage(t *testing.T) {
+	p, ctx := newPanel(t), context.Background()
+	b, _ := p.owner()
+	if _, err := p.store.AddNode(ctx, store.LocalNode); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/settings/nodes"
+	token := func(form ...string) string {
+		t.Helper()
+		body := b.want(200, path, "NAC_SERVER_URL=https://192.0.2.100:8443", path, form...)
+		return regexp.MustCompile(`NAC_NODE_TOKEN=nac1\.[0-9a-f]{64}\.([0-9a-f]+)`).FindStringSubmatch(body)[1]
+	}
+	first := token("action", "create", "name", "second")
+	if id, err := p.store.AuthenticateNode(ctx, first); err != nil || id != 2 {
+		t.Fatalf("got %d, %v", id, err)
+	}
+	b.want(422, path, "уже есть", path, "action", "create", "name", "second")
+	renewed := token("action", "token", "id", "2")
+	if _, err := p.store.AuthenticateNode(ctx, first); err == nil {
+		t.Error("the old token works")
+	}
+	b.want(404, path, "", path, "action", "delete", "id", "1") // соседний узел удалить нельзя
+	b.want(200, path, "Сохранено", path, "action", "delete", "id", "2")
+	if _, err := p.store.AuthenticateNode(ctx, renewed); err == nil {
+		t.Error("a deleted node works")
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	p := newPanel(t)
+	if _, err := p.store.AddNode(context.Background(), `a"b`); err != nil {
+		t.Fatal(err)
+	}
+	for header, want := range map[string]int{"": 401, "Bearer wrong": 401, "Bearer metrics-token": 200} {
+		r, _ := http.NewRequest("GET", p.url+"/metrics", nil)
+		r.Header.Set("Authorization", header)
+		code, _, body := p.browser().do(r)
+		if code != want || code == 200 && !containsAll(body, []string{"nac_devices 0\n", `nac_node_up{node="a\"b"} 0`}) {
+			t.Errorf("%q: %d %s", header, code, body)
+		}
 	}
 }
 
@@ -406,7 +472,7 @@ func TestRoles(t *testing.T) {
 	owner.want(200, "/devices/1", "", "/devices/new", "method", "mac", "mac", "00:e0:fc:12:34:56")
 
 	pages := strings.Fields("/ /devices /devices/1 /devices/new /devices/import /devices/export /groups /policies /policies/1 /policies/new " +
-		"/switches /switches/1 /switches/new /switches/1/setup /sessions /settings /history /audit /admins /profile /ca.crt")
+		"/switches /switches/1 /switches/new /switches/1/setup /sessions /settings /settings/notifications /settings/nodes /history /audit /admins /profile /ca.crt")
 	denied := map[store.Role]string{
 		store.RoleOwner:    "",
 		store.RoleAdmin:    "/admins",
@@ -416,8 +482,8 @@ func TestRoles(t *testing.T) {
 	// Действия, которые роли недоступны, даже если отправить форму вручную.
 	actions := map[store.Role][]string{
 		store.RoleAdmin:    {"/admins"},
-		store.RoleOperator: {"/admins", "/policies", "/policies/1", "/policies/new", "/switches/1", "/switches/new", "/settings"},
-		store.RoleAuditor: {"/admins", "/policies", "/policies/1", "/policies/new", "/switches/1", "/switches/new", "/settings", "/sessions", "/switches/1/setup",
+		store.RoleOperator: {"/admins", "/policies", "/policies/1", "/policies/new", "/switches/1", "/switches/new", "/settings", "/settings/notifications", "/settings/nodes"},
+		store.RoleAuditor: {"/admins", "/policies", "/policies/1", "/policies/new", "/switches/1", "/switches/new", "/settings", "/settings/notifications", "/settings/nodes", "/sessions", "/switches/1/setup",
 			"/devices/1", "/devices/new", "/devices/import", "/groups"},
 	}
 	for role, no := range denied {

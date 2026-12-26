@@ -1,4 +1,4 @@
-{{define "content"}}
+{{define "content"}}{{template "settings-tabs" .}}
 <section><h2>{{.T "settings.vlans"}}</h2>
 {{if .Data.VLANs}}<div class="table"><table>
 <thead><tr><th>{{.T "settings.vlan_number"}}</th><th>{{.T "field.name"}}</th>{{if .CanConfig}}<th></th>{{end}}</tr></thead>

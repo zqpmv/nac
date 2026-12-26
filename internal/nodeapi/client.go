@@ -37,6 +37,12 @@ func parseToken(token string) (fingerprint, secret string, err error) {
 	return "", "", errors.New("malformed node token")
 }
 
+// TokenSecret достаёт секрет из токена, если тот выдан сервером с таким отпечатком.
+func TokenSecret(token, fingerprint string) (string, bool) {
+	f, secret, err := parseToken(token)
+	return secret, err == nil && f == fingerprint
+}
+
 type Client struct {
 	base   string
 	secret string

@@ -1,0 +1,11 @@
+# Второй узел для test/stand.sh в сети основного стенда.
+services:
+  radius:
+    ports: !reset []
+    networks:
+      default:
+        ipv4_address: 172.31.250.20
+networks:
+  default:
+    name: nac-stand_default
+    external: true

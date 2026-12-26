@@ -1,0 +1,21 @@
+{{define "content"}}{{template "settings-tabs" .}}
+{{$g := .Data.Gotify}}
+<p>{{.T "gotify.intro"}}</p>
+<form method="post" action="{{.Path}}" class="fields"><fieldset{{if not .CanConfig}} disabled{{end}}>
+  <input type="hidden" name="action" value="save">
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{if $g.Enabled}} checked{{end}}> {{.T "gotify.enabled"}}</label>
+  <label>{{.T "gotify.url"}}<input type="url" name="url" value="{{$g.URL}}" placeholder="https://gotify.example.com" autocomplete="off"></label>
+  <label>{{.T "gotify.token"}}<input type="password" name="token" autocomplete="new-password"></label>
+  <p class="hint">{{.T "gotify.token_hint"}}{{if $g.HasToken}} {{.T "gotify.token_kept"}}{{end}}</p>
+  <label>{{.T "gotify.language"}}<select name="language">{{range .Languages}}<option value="{{.}}"{{if eq . $g.Language}} selected{{end}}>{{$.T (print "language." .)}}</option>{{end}}</select></label>
+  {{range alertKinds}}<label class="check"><input type="checkbox" name="kind" value="{{.}}"{{if $g.Wants .}} checked{{end}}> {{$.T (print "alert_kind." .)}}</label>{{end}}
+  {{if .CanConfig}}<button>{{.T "action.save"}}</button>{{end}}
+</fieldset></form>
+{{if and .CanConfig $g.Enabled}}<form method="post" action="{{.Path}}" class="after"><input type="hidden" name="action" value="test"><button class="secondary">{{.T "gotify.test"}}</button></form>{{end}}
+<section><h2>{{.T "gotify.recent"}}</h2>
+<div id="notifications" hx-get="{{.Path}}" hx-trigger="every 5s" hx-select="#notifications" hx-swap="outerHTML" hx-target="this" hx-push-url="false" hx-headers='{"X-Auto-Refresh":"1"}'>
+{{if .Data.List}}<div class="table"><table>
+<thead><tr><th>{{.T "field.time"}}</th><th>{{.T "gotify.text"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
+<tbody>{{range .Data.List}}<tr><td>{{$.Seconds .CreatedAt}}</td><td>{{$.Alert .Alert .Count}}</td><td>{{if .SentAt}}<span class="tag ok">{{$.T "gotify.sent"}}</span>{{else if .Error}}<span class="tag bad">{{$.T "gotify.failed"}}</span> {{.Error}}{{else}}<span class="tag">{{$.T "disconnect_result.waiting"}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<p class="empty">{{.T "gotify.empty"}}</p>{{end}}</div></section>
+{{end}}

@@ -12,7 +12,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := func(url, addr string) Config {
-		return Config{DatabaseURL: url, ListenAddr: addr, NodeAddr: ":8443", MasterKey: "key", Timezone: "UTC", Hostnames: "localhost"}
+		return Config{DatabaseURL: url, ListenAddr: addr, NodeAddr: ":8443", MasterKey: "key", Timezone: "UTC", Hostnames: "localhost", HistoryDays: 365}
 	}
 	cases := []struct {
 		name string
@@ -29,6 +29,7 @@ func TestLoad(t *testing.T) {
 		{"bad address", map[string]string{"NAC_LISTEN_ADDR": "8080"}, Config{}},
 		{"bad node address", map[string]string{"NAC_NODE_LISTEN_ADDR": "8443"}, Config{}},
 		{"certificate without key", map[string]string{"NAC_CERT_FILE": file}, Config{}},
+		{"bad history period", map[string]string{"NAC_HISTORY_DAYS": "year"}, Config{}},
 		{"bad timezone", map[string]string{"NAC_TIMEZONE": "Mars/Base"}, Config{}},
 	}
 	for _, c := range cases {

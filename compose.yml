@@ -35,10 +35,15 @@ services:
       NAC_TIMEZONE: ${NAC_TIMEZONE:-UTC}
       NAC_HOSTNAMES: ${NAC_HOSTNAMES:-localhost}
       NAC_LOCAL_NODE_TOKEN_FILE: /run/nac-token/token
+      NAC_METRICS_TOKEN: ${NAC_METRICS_TOKEN:-}
+      NAC_SYSLOG_URL: ${NAC_SYSLOG_URL:-}
+      NAC_HISTORY_DAYS: ${NAC_HISTORY_DAYS:-365}
     volumes:
       - node-token:/run/nac-token
     ports:
       - "${NAC_HTTPS_PORT:-443}:8080"
+      # Для узлов на других компьютерах: NAC_NODE_BIND=0.0.0.0
+      - "${NAC_NODE_BIND:-127.0.0.1}:${NAC_NODE_PORT:-8443}:8443"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -66,6 +71,31 @@ services:
       - "${NAC_RADIUS_ACCT_PORT:-1813}:1813/udp"
     read_only: true
     cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 2s
+    depends_on:
+      nac:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: nac
+      PGDATABASE: nac
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      NAC_BACKUP_KEEP_DAYS: ${NAC_BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ${NAC_BACKUP_DIR:-./backups}:/backups
+    tmpfs:
+      - /var/lib/postgresql # образ объявляет здесь том, базе он нужен, а копированию нет
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE] # каталог копий может принадлежать другому пользователю
     security_opt: ["no-new-privileges:true"]
 
 volumes:
