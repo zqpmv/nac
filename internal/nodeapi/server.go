@@ -22,8 +22,8 @@ import (
 	"github.com/zqpmv/nac/internal/store"
 )
 
-// MaxEvents ограничивает число событий в одном запросе.
-const MaxEvents = 500
+// MaxRecords ограничивает число сообщений в одном запросе.
+const MaxRecords = 500
 
 const maxBody = 4 << 20
 
@@ -31,7 +31,8 @@ type Store interface {
 	AuthenticateNode(ctx context.Context, secret string) (int64, error)
 	SnapshotVersion(ctx context.Context) (string, error)
 	Snapshot(ctx context.Context) (access.Snapshot, string, error)
-	SaveEvents(ctx context.Context, nodeID int64, events []store.Event) error
+	SaveRecords(ctx context.Context, nodeID int64, records []store.Record) error
+	ClaimDisconnects(ctx context.Context, nodeID int64) ([]store.Disconnect, error)
 }
 
 // Certificates содержит сертификат узла с промежуточным и сертификаты, которыми проверяются компьютеры.
@@ -50,7 +51,8 @@ func NewHandler(s Store, ca *pki.Authority) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /node/v1/snapshot", h.auth(h.snapshot))
 	mux.HandleFunc("POST /node/v1/certificate", h.auth(h.certificate))
-	mux.HandleFunc("POST /node/v1/events", h.auth(h.events))
+	mux.HandleFunc("POST /node/v1/records", h.auth(h.records))
+	mux.HandleFunc("POST /node/v1/disconnects/claim", h.auth(h.claim))
 	return mux
 }
 
@@ -115,17 +117,25 @@ func (h *handler) certificate(w http.ResponseWriter, r *http.Request, node int64
 	})
 }
 
-func (h *handler) events(w http.ResponseWriter, r *http.Request, node int64) error {
-	var events []store.Event
-	if err := json.NewDecoder(r.Body).Decode(&events); err != nil || len(events) > MaxEvents {
-		http.Error(w, "bad events", http.StatusBadRequest)
+func (h *handler) records(w http.ResponseWriter, r *http.Request, node int64) error {
+	var records []store.Record
+	if err := json.NewDecoder(r.Body).Decode(&records); err != nil || len(records) > MaxRecords {
+		http.Error(w, "bad records", http.StatusBadRequest)
 		return nil
 	}
-	if err := h.store.SaveEvents(r.Context(), node, events); err != nil {
+	if err := h.store.SaveRecords(r.Context(), node, records); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func (h *handler) claim(w http.ResponseWriter, r *http.Request, node int64) error {
+	list, err := h.store.ClaimDisconnects(r.Context(), node)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, list)
 }
 
 func writeJSON(w http.ResponseWriter, v any) error {

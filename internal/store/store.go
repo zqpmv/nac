@@ -197,8 +197,8 @@ func (s *Store) Snapshot(ctx context.Context) (out access.Snapshot, version stri
 		if version, err = s.version(ctx, tx); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, "SELECT coalesce(quarantine_vlan_id, 0), coalesce(observe_vlan_id, 0) FROM settings").
-			Scan(&out.QuarantineVLAN, &out.ObserveVLAN); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT coalesce(quarantine_vlan_id, 0), coalesce(observe_vlan_id, 0), auto_disconnect FROM settings").
+			Scan(&out.QuarantineVLAN, &out.ObserveVLAN, &out.AutoDisconnect); err != nil {
 			return err
 		}
 
@@ -267,32 +267,27 @@ type Event struct {
 	Reason   string     `json:"reason"`
 }
 
-// SaveEvents сохраняет события узла. Повторно присланные пропускает.
-func (s *Store) SaveEvents(ctx context.Context, nodeID int64, events []Event) error {
-	batch := &pgx.Batch{}
-	for _, e := range events {
-		method := e.Method
-		if method != access.MethodCertificate && method != access.MethodMAC {
-			method = access.MethodUnknown
-		}
-		var mac *string
-		if m, ok := access.NormalizeMAC(e.MAC); ok {
-			mac = &m
-		}
-		var sw *netip.Addr
-		if e.Switch.IsValid() {
-			sw = &e.Switch
-		}
-		// Устройство или политику могли удалить, пока узел был без связи.
-		batch.Queue(`INSERT INTO auth_events (event_id, node_id, at, accepted, observed, auth_method, identity, mac,
-				device_id, policy_id, switch_address, port, vlan_id, reason)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::macaddr,
-				(SELECT id FROM devices WHERE id = $9), (SELECT id FROM policies WHERE id = $10), $11, $12, nullif($13, 0), $14)
-			ON CONFLICT (event_id) DO NOTHING`,
-			e.ID, nodeID, e.At, e.Accepted, e.Observed, method, clean(e.Identity), mac,
-			e.DeviceID, e.PolicyID, sw, clean(e.Port), e.VLAN, clean(e.Reason))
+func queueEvent(batch *pgx.Batch, nodeID int64, e Event) {
+	method := e.Method
+	if method != access.MethodCertificate && method != access.MethodMAC {
+		method = access.MethodUnknown
 	}
-	return s.pool.SendBatch(ctx, batch).Close()
+	var mac *string
+	if m, ok := access.NormalizeMAC(e.MAC); ok {
+		mac = &m
+	}
+	var sw *netip.Addr
+	if e.Switch.IsValid() {
+		sw = &e.Switch
+	}
+	// Устройство или политику могли удалить, пока узел был без связи.
+	batch.Queue(`INSERT INTO auth_events (event_id, node_id, at, accepted, observed, auth_method, identity, mac,
+			device_id, policy_id, switch_address, port, vlan_id, reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::macaddr,
+			(SELECT id FROM devices WHERE id = $9), (SELECT id FROM policies WHERE id = $10), $11, $12, nullif($13, 0), $14)
+		ON CONFLICT (event_id) DO NOTHING`,
+		e.ID, nodeID, e.At, e.Accepted, e.Observed, method, clean(e.Identity), mac,
+		e.DeviceID, e.PolicyID, sw, clean(e.Port), e.VLAN, clean(e.Reason))
 }
 
 // clean убирает из присланной по сети строки то, что PostgreSQL не примет, и ограничивает длину.

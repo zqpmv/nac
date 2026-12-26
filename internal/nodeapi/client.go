@@ -133,11 +133,21 @@ func (c *Client) Certificate(ctx context.Context, csr []byte) (Certificates, err
 	return out, json.Unmarshal(b, &out)
 }
 
-func (c *Client) SendEvents(ctx context.Context, events []store.Event) error {
-	b, err := json.Marshal(events)
+// ClaimDisconnects забирает запросы администраторов на отключение.
+func (c *Client) ClaimDisconnects(ctx context.Context) ([]store.Disconnect, error) {
+	_, b, err := c.do(ctx, http.MethodPost, "/node/v1/disconnects/claim", nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Disconnect
+	return out, json.Unmarshal(b, &out)
+}
+
+func (c *Client) SendRecords(ctx context.Context, records []store.Record) error {
+	b, err := json.Marshal(records)
 	if err != nil {
 		return err
 	}
-	_, _, err = c.do(ctx, http.MethodPost, "/node/v1/events", b, map[string]string{"Content-Type": "application/json"})
+	_, _, err = c.do(ctx, http.MethodPost, "/node/v1/records", b, map[string]string{"Content-Type": "application/json"})
 	return err
 }

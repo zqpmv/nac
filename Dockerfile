@@ -11,7 +11,7 @@ FROM freeradius/freeradius-server:3.2.10-alpine AS node
 RUN adduser -D -u 10001 nac && install -d -o nac -g nac -m 700 /var/lib/nac-node /run/nac-node /run/nac-token
 COPY --from=build /nac /usr/local/bin/nac
 USER nac
-EXPOSE 1812/udp
+EXPOSE 1812/udp 1813/udp
 HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --start-interval=1s CMD ["nac", "node-healthcheck"]
 ENTRYPOINT ["nac"]
 CMD ["node"]

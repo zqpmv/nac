@@ -17,6 +17,7 @@
   {{if .CanDevices}}<button>{{.T "action.save"}}</button>{{end}}
 </fieldset>
 </form>
+{{if $d.ID}}<p><a href="/sessions?q={{$d.Name}}">{{.T "device.sessions"}}</a> · <a href="/history?q={{$d.Name}}">{{.T "page.history"}}</a></p>{{end}}
 {{if and $d.ID .CanDevices}}
 {{if $cert}}<section><h2>{{.T "device.package"}}</h2>
 {{if $d.CertExpires}}<p>{{.T "device.certificate_until" (.Date $d.CertExpires)}} <b>{{.T "device.package_replace"}}</b></p>{{end}}

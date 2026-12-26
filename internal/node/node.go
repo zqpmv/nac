@@ -33,8 +33,8 @@ type Config struct {
 }
 
 const (
-	pollInterval = 5 * time.Second
-	sendInterval = 2 * time.Second
+	pollInterval = 2 * time.Second
+	sendInterval = time.Second
 	maxQueued    = 100_000
 	renewBefore  = 60 * 24 * time.Hour
 )
@@ -45,6 +45,8 @@ type agent struct {
 	api     *api
 	spool   *spool
 	radiusd *radiusd
+	tracker *tracker
+	disc    *disconnector
 
 	snap      *access.Snapshot
 	version   string // пусто, пока сервер не подтвердил снимок после запуска
@@ -65,8 +67,12 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	a := &agent{cfg: cfg, client: client, spool: queue, connected: true,
-		api: &api{record: queue.add}, radiusd: &radiusd{runDir: cfg.RunDir, stateDir: cfg.StateDir}}
+	tr, err := newTracker(filepath.Join(cfg.StateDir, "admitted.json"))
+	if err != nil {
+		return err
+	}
+	a := &agent{cfg: cfg, client: client, spool: queue, connected: true, tracker: tr, disc: newDisconnector(tr, queue.add),
+		api: &api{record: queue.add, decided: tr.decided}, radiusd: &radiusd{runDir: cfg.RunDir, stateDir: cfg.StateDir}}
 	return a.run(ctx)
 }
 
@@ -97,7 +103,8 @@ func (a *agent) run(ctx context.Context) error {
 	defer a.radiusd.stop()
 	a.api.alive.Store(true)
 
-	go a.sendEvents(ctx)
+	go a.sendRecords(ctx)
+	a.refresh(ctx) // настройки могли измениться, пока узел не работал
 
 	poll := time.NewTicker(pollInterval)
 	defer poll.Stop()
@@ -112,15 +119,42 @@ func (a *agent) run(ctx context.Context) error {
 			return fmt.Errorf("%w: %v", errRadiusdExited, err)
 		case <-poll.C:
 			switches, cert := a.snap.Switches, a.certificateTime()
-			a.report(a.sync(ctx))
+			before := a.version
+			err := a.sync(ctx)
+			a.report(err)
 			if !reflect.DeepEqual(switches, a.snap.Switches) || !cert.Equal(a.certificateTime()) {
 				slog.Info("switches or certificate changed, restarting radiusd", "switches", len(a.snap.Switches))
 				if err := a.radiusd.restart(ctx, a.snap.Switches); err != nil && ctx.Err() == nil {
 					return err
 				}
 			}
+			if a.version != before {
+				a.refresh(ctx)
+			}
+			if err == nil {
+				a.claim(ctx)
+			}
+			if err := a.tracker.save(); err != nil {
+				slog.Error("list of admitted devices is not saved", "err", err)
+			}
 		}
 	}
+}
+
+func (a *agent) refresh(ctx context.Context) {
+	if a.snap.AutoDisconnect {
+		a.disc.refresh(ctx, a.api.engine.Load(), a.snap.Switches)
+	}
+}
+
+// claim выполняет запросы администраторов.
+func (a *agent) claim(ctx context.Context) {
+	requests, err := a.client.ClaimDisconnects(ctx)
+	if err != nil {
+		slog.Warn("disconnect requests not received", "err", err)
+		return
+	}
+	a.disc.run(ctx, a.snap.Switches, requests)
 }
 
 // report пишет в журнал только смену состояния связи, а не каждую попытку.
@@ -265,27 +299,27 @@ func (a *agent) key() (*ecdsa.PrivateKey, error) {
 	return key, writeFile(a.path("radius.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 }
 
-func (a *agent) sendEvents(ctx context.Context) {
+func (a *agent) sendRecords(ctx context.Context) {
 	for sleep(ctx, sendInterval) {
-		events, err := a.spool.take()
+		records, err := a.spool.take()
 		if err != nil {
 			slog.Error("event queue", "err", err)
 			continue
 		}
-		if events == nil {
+		if records == nil {
 			continue
 		}
-		for len(events) > 0 && err == nil {
-			n := min(len(events), nodeapi.MaxEvents)
-			err = a.client.SendEvents(ctx, events[:n])
-			events = events[n:]
+		for len(records) > 0 && err == nil {
+			n := min(len(records), nodeapi.MaxRecords)
+			err = a.client.SendRecords(ctx, records[:n])
+			records = records[n:]
 		}
 		// При ошибке очередь останется на диске. О потере связи уже сообщил основной цикл.
 		if err == nil {
 			err = a.spool.done()
 		}
 		if err != nil {
-			slog.Debug("events not sent", "err", err)
+			slog.Debug("records not sent", "err", err)
 		}
 	}
 }

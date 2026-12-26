@@ -2,6 +2,7 @@
 # client tls <адрес> <секрет> <каталог> <имя>   вход по сертификату, ответ: номер VLAN, reject или timeout
 # client mab <адрес> <секрет> <имя> <MAC>       вход по MAC
 # client raw <адрес> <секрет> <MAC>             вход по MAC без Message-Authenticator
+# client acct <адрес> <секрет> <статус> <сеанс> <MAC>   данные учёта, ответ: ok или timeout
 set -euo pipefail
 mode=$1 server=$2 secret=$3
 out=$(mktemp)
@@ -33,6 +34,11 @@ mab)
   if grep -q 'Received Access-Accept' "$out"; then sed -n 's/.*Tunnel-Private-Group-Id.* = "\(.*\)"/\1/p' "$out"
   elif grep -q 'Received Access-Reject' "$out"; then echo reject
   else echo timeout; fi
+  ;;
+acct)
+  printf 'Acct-Status-Type=%s\nAcct-Session-Id=%s\nCalling-Station-Id=%s\nNAS-Port-Id=port-1\nFramed-IP-Address=10.0.0.7\nAcct-Session-Time=60\nAcct-Input-Octets=1000\nAcct-Output-Octets=5\nAcct-Output-Gigawords=1\n' "$4" "$5" "$6" |
+    radclient -x -r 1 -t 4 "$server:1813" acct "$secret" > "$out" 2>&1 || true
+  if grep -q 'Received Accounting-Response' "$out"; then echo ok; else echo timeout; fi
   ;;
 raw)
   python3 - "$server" "$secret" "$4" <<'P'

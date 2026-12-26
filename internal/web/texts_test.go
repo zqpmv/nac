@@ -21,8 +21,9 @@ func TestTexts(t *testing.T) {
 	for _, src := range []struct{ glob, pattern, prefix string }{
 		{"templates/*.html", `\.T "([^"]+)"`, ""},
 		{"templates/*.html", `link \. "[^"]+" "([^"]+)"`, ""},
+		{"switchconf/*", `t "([a-z._]+)"`, ""},
 		{"enroll/*", `t "([a-z._]+)"`, ""},
-		{"*.go", `"(page\.[a-z_]+|error\.[a-z_]+)"`, ""},
+		{"*.go", `"((?:page|error|unit)\.[a-z_]+)"`, ""},
 		{"*.go", `UserError\("([a-z_]+)"\)`, "error."},
 		{"../store/*.go", `(?:UserError\(|ImportError\{\w+, )"([a-z_]+)"`, "error."},
 		{"../store/*.go", `\ba, "([a-z]+\.[a-z_]+)"|"(login(?:\.failed)?)", ""`, "event."},
@@ -50,11 +51,17 @@ func TestTexts(t *testing.T) {
 	for _, r := range store.Roles {
 		used["role."+string(r)], used["role_about."+string(r)] = true, true
 	}
+	for _, p := range store.Platforms {
+		used["platform."+p] = true
+	}
 	for _, l := range i18n.Languages {
 		used["language."+l] = true
 	}
 	for _, k := range strings.Fields(`weekday.1 weekday.2 weekday.3 weekday.4 weekday.5 weekday.6 weekday.7
-		method.certificate method.mac history.accepted history.denied history.observed`) {
+		method.certificate method.mac history.accepted history.denied history.observed
+		event.session.disconnect event.session.bounce disconnects.disconnect disconnects.bounce
+		disconnect_result.ok disconnect_result.timeout disconnect_result.refused disconnect_result.error disconnect_result.waiting disconnect_result.no_node
+		cause.User-Request cause.Lost-Carrier cause.Idle-Timeout cause.Session-Timeout cause.Admin-Reset cause.NAS-Reboot cause.NAS-Request cause.Lost-Stop`) {
 		used[k] = true
 	}
 	for key := range used {
