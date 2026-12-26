@@ -10,7 +10,7 @@ up: ## собрать и запустить стенд, дождаться го�
 	echo "https://localhost:$$port$${code:+  setup code: $$code}"
 
 update: backup ## обновить: копия базы, свежие базовые образы, новая версия
-	docker compose build --pull
+	docker compose build --pull --no-cache # иначе исправления Alpine взялись бы из кеша
 	docker compose pull --ignore-buildable
 	$(MAKE) up
 

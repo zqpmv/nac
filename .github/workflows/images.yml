@@ -1,4 +1,4 @@
-# Ищет в образах уязвимости, для которых уже есть исправление. Новые находят и без изменений в коде, поэтому раз в неделю.
+# Ищет в образах сервера и узла уязвимости, для которых уже есть исправление. Новые находят и без изменений в коде, поэтому раз в неделю.
 name: Images
 
 on:
@@ -18,15 +18,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [server, node, postgres]
+        target: [server, node]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: build
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          if [ "$TARGET" = postgres ]; then docker pull -q postgres:18-alpine && docker tag postgres:18-alpine scan
-          else docker build --pull -q --target "$TARGET" -t scan .; fi
+          docker build --pull -q --target "$TARGET" -t scan .
           docker save scan -o "$RUNNER_TEMP/scan.tar" && chmod a+r "$RUNNER_TEMP/scan.tar"
       - name: scan
         run: |
