@@ -12,7 +12,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := func(url, addr string) Config {
-		return Config{DatabaseURL: url, ListenAddr: addr, NodeAddr: ":8443", MasterKey: "key", Timezone: "UTC"}
+		return Config{DatabaseURL: url, ListenAddr: addr, NodeAddr: ":8443", MasterKey: "key", Timezone: "UTC", Hostnames: "localhost"}
 	}
 	cases := []struct {
 		name string
@@ -28,6 +28,7 @@ func TestLoad(t *testing.T) {
 		{"missing file", map[string]string{"NAC_DATABASE_URL": "", "NAC_DATABASE_URL_FILE": file + ".missing"}, Config{}},
 		{"bad address", map[string]string{"NAC_LISTEN_ADDR": "8080"}, Config{}},
 		{"bad node address", map[string]string{"NAC_NODE_LISTEN_ADDR": "8443"}, Config{}},
+		{"certificate without key", map[string]string{"NAC_CERT_FILE": file}, Config{}},
 		{"bad timezone", map[string]string{"NAC_TIMEZONE": "Mars/Base"}, Config{}},
 	}
 	for _, c := range cases {
@@ -47,10 +48,10 @@ func TestLoad(t *testing.T) {
 
 func TestLocalURL(t *testing.T) {
 	for addr, want := range map[string]string{
-		"":               "http://127.0.0.1:8080/x",
-		"0.0.0.0:81":     "http://127.0.0.1:81/x",
-		"[::]:82":        "http://127.0.0.1:82/x",
-		"192.0.2.1:8083": "http://192.0.2.1:8083/x",
+		"":               "https://127.0.0.1:8080/x",
+		"0.0.0.0:81":     "https://127.0.0.1:81/x",
+		"[::]:82":        "https://127.0.0.1:82/x",
+		"192.0.2.1:8083": "https://192.0.2.1:8083/x",
 	} {
 		t.Setenv("NAC_LISTEN_ADDR", addr)
 		if got, err := LocalURL("/x"); err != nil || got != want {

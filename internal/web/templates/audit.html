@@ -1,0 +1,7 @@
+{{define "content"}}
+<div class="table"><table>
+<thead><tr><th>{{.T "field.time"}}</th><th>{{.T "field.admin"}}</th><th>{{.T "field.address"}}</th><th>{{.T "audit.action"}}</th><th>{{.T "audit.object"}}</th><th>{{.T "audit.details"}}</th></tr></thead>
+<tbody>{{range .Data.Records}}<tr><td>{{$.Seconds .At}}</td><td>{{.Login}}</td><td>{{.Address}}</td><td>{{$.Code "event." .Action}}</td><td>{{.Object}}</td><td class="wrap hint">{{.Details}}</td></tr>{{end}}</tbody>
+</table></div>
+{{with .Data.Next}}<p class="pages"><a href="{{.}}">{{$.T "action.older"}}</a></p>{{end}}
+{{end}}

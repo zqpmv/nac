@@ -1,0 +1,12 @@
+{{define "content"}}
+{{with .Data}}
+<p>{{$.T "verify.enroll"}}</p>
+<img class="qr" src="{{.QR}}" alt="{{$.T "verify.qr"}}">
+<p>{{$.T "verify.manual"}}<br><code class="secret">{{.Secret}}</code></p>
+{{else}}<p>{{.T "verify.intro"}}</p>{{end}}
+<form method="post" action="/verify" class="fields">
+  <label>{{.T "verify.code"}}<input name="code" required autofocus autocomplete="one-time-code" spellcheck="false" autocapitalize="none"></label>
+  <button>{{.T "verify.submit"}}</button>
+</form>
+{{if not .Data}}<p class="hint">{{.T "verify.lost"}}</p>{{end}}
+{{end}}

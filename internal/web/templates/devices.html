@@ -1,0 +1,26 @@
+{{define "content"}}
+<div class="bar">
+  <form method="get" action="/devices" class="inline" role="search">
+    <input type="search" name="q" value="{{.Data.Filter.Search}}" placeholder="{{.T "devices.search"}}" aria-label="{{.T "devices.search"}}">
+    <select name="group" aria-label="{{.T "field.group"}}"><option value="0">{{.T "devices.all_groups"}}</option>
+      {{range .Data.Groups}}<option value="{{.ID}}"{{if eq .ID $.Data.Filter.GroupID}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+    <button class="secondary">{{.T "action.find"}}</button>
+  </form>
+  <div class="actions">
+    {{if .CanDevices}}<a class="button" href="/devices/new">{{.T "devices.add"}}</a> <a href="/devices/import">{{.T "devices.import"}}</a>{{end}}
+    <a href="/devices/export" hx-boost="false">{{.T "devices.export"}}</a>
+  </div>
+</div>
+{{if .Data.Devices}}
+<p class="hint">{{.T "devices.total" .Data.Total}}</p>
+<div class="table"><table>
+<thead><tr><th>{{.T "field.name"}}</th><th>{{.T "field.method"}}</th><th>MAC</th><th>{{.T "field.group"}}</th><th>{{.T "field.state"}}</th><th>{{.T "field.certificate"}}</th></tr></thead>
+<tbody>{{range .Data.Devices}}<tr>
+  <td><a href="/devices/{{.ID}}">{{.Name}}</a>{{if .Note}}<br><span class="hint">{{.Note}}</span>{{end}}</td>
+  <td>{{$.T (print "method." .Method)}}</td><td><code>{{.MAC}}</code></td><td>{{.GroupName}}</td>
+  <td>{{if not .Enabled}}<span class="tag bad">{{$.T "state.disabled"}}</span>{{else if .ExpiresAt}}{{if .ExpiresAt.Before $.Data.Now}}<span class="tag bad">{{$.T "state.expired"}}</span>{{else}}<span class="tag">{{$.T "state.until" ($.Time .ExpiresAt)}}</span>{{end}}{{else}}<span class="tag ok">{{$.T "state.enabled"}}</span>{{end}}</td>
+  <td>{{if eq .Method "certificate"}}{{if not .CertExpires}}<span class="tag bad">{{$.T "devices.no_certificate"}}</span>{{else if .CertExpires.Before $.Data.Now}}<span class="tag bad">{{$.T "state.expired"}}</span>{{else}}{{$.T "state.until" ($.Date .CertExpires)}}{{end}}{{end}}</td>
+</tr>{{end}}</tbody></table></div>
+<p class="pages">{{with .Data.Prev}}<a href="{{.}}">{{$.T "action.previous"}}</a>{{end}} {{with .Data.Next}}<a href="{{.}}">{{$.T "action.next"}}</a>{{end}}</p>
+{{else}}<p class="empty">{{.T "devices.empty"}}</p>{{end}}
+{{end}}

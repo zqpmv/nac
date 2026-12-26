@@ -12,4 +12,6 @@ add POSTGRES_PASSWORD "$(random 24)"
 add NAC_MASTER_KEY "$(random 32)"
 # По этому времени работают расписания в политиках, например Asia/Jerusalem.
 add NAC_TIMEZONE UTC
-add NAC_HTTP_PORT 8080
+# Имена и IP-адреса сервера через запятую: по ним открывают панель, они попадают в её сертификат.
+add NAC_HOSTNAMES "localhost,$(uname -n)"
+add NAC_HTTPS_PORT 443

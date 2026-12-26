@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"regexp"
 	"strings"
 	"time"
 
@@ -30,10 +29,17 @@ type Store struct {
 	pool     *pgxpool.Pool
 	box      *secretbox.Box
 	timezone string
+
+	setupCode string
 }
 
-func New(pool *pgxpool.Pool, box *secretbox.Box, timezone string) *Store {
-	return &Store{pool, box, timezone}
+// New открывает хранилище. masterKey шифрует секреты в базе.
+func New(pool *pgxpool.Pool, masterKey, timezone string) (*Store, error) {
+	box, err := secretbox.New(masterKey)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{pool, box, timezone, setupCode(masterKey)}, nil
 }
 
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
@@ -107,9 +113,9 @@ func (s *Store) openPair(kind string, der, sealed []byte) (pki.Pair, error) {
 }
 
 // IssueCertificate выпускает сертификат компьютеру. Прежний сразу перестаёт действовать.
-func (s *Store) IssueCertificate(ctx context.Context, ca *pki.Authority, device string) (pki.Pair, error) {
+func (s *Store) IssueCertificate(ctx context.Context, a Actor, ca *pki.Authority, device string) (pki.Pair, error) {
 	var out pki.Pair
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.tx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		err := tx.QueryRow(ctx, "SELECT id FROM devices WHERE auth_method = 'certificate' AND name = $1 FOR UPDATE", device).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -124,30 +130,17 @@ func (s *Store) IssueCertificate(ctx context.Context, ca *pki.Authority, device 
 		if _, err := tx.Exec(ctx, "UPDATE certificates SET revoked_at = now() WHERE device_id = $1 AND revoked_at IS NULL", id); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO certificates (device_id, serial, not_before, not_after) VALUES ($1, $2, $3, $4)",
-			id, out.Cert.SerialNumber.Text(16), out.Cert.NotBefore, out.Cert.NotAfter)
-		return err
+		serial := out.Cert.SerialNumber.Text(16)
+		if _, err := tx.Exec(ctx, "INSERT INTO certificates (device_id, serial, not_before, not_after) VALUES ($1, $2, $3, $4)",
+			id, serial, out.Cert.NotBefore, out.Cert.NotAfter); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, a, "device.certificate", device, "serial="+serial)
 	})
 	return out, err
 }
 
 const switchSecret = "switch-secret"
-
-// Секрет попадает в настройки FreeRADIUS и в команды коммутатора, поэтому набор символов ограничен.
-var secretRe = regexp.MustCompile(`^[A-Za-z0-9._-]{16,64}$`)
-
-// AddSwitch заводит коммутатор. Пустой secret означает «придумать случайный». Возвращает действующий секрет.
-func (s *Store) AddSwitch(ctx context.Context, name string, address netip.Addr, secret string, requireMA bool) (string, error) {
-	if secret == "" {
-		secret = randomHex(16)
-	}
-	if !secretRe.MatchString(secret) {
-		return "", errors.New("RADIUS secret must be 16 to 64 characters: latin letters, digits, dot, dash, underscore")
-	}
-	_, err := s.pool.Exec(ctx, "INSERT INTO switches (name, address, secret_enc, require_message_authenticator) VALUES ($1, $2, $3, $4)",
-		name, address.Unmap(), s.box.Seal(switchSecret, []byte(secret)), requireMA)
-	return secret, err
-}
 
 func randomHex(n int) string {
 	b := make([]byte, n)

@@ -33,12 +33,12 @@ services:
       NAC_DATABASE_URL: postgres://nac:${POSTGRES_PASSWORD}@postgres:5432/nac?sslmode=disable
       NAC_MASTER_KEY: ${NAC_MASTER_KEY:?run scripts/init-env.sh}
       NAC_TIMEZONE: ${NAC_TIMEZONE:-UTC}
+      NAC_HOSTNAMES: ${NAC_HOSTNAMES:-localhost}
       NAC_LOCAL_NODE_TOKEN_FILE: /run/nac-token/token
     volumes:
       - node-token:/run/nac-token
     ports:
-      # HTTPS и вход с паролем появятся вместе с панелью, до этого только localhost.
-      - "127.0.0.1:${NAC_HTTP_PORT:-8080}:8080"
+      - "${NAC_HTTPS_PORT:-443}:8080"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

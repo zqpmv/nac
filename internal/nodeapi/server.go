@@ -138,8 +138,8 @@ func writeJSON(w http.ResponseWriter, v any) error {
 	return nil
 }
 
-// ServerTLS настраивает TLS сервера. Сертификат выпускается в памяти и обновляется на половине срока.
-func ServerTLS(ca *pki.Authority) *tls.Config {
+// ServerTLS настраивает TLS сервера с указанными именами. Сертификат выпускается в памяти и обновляется на половине срока.
+func ServerTLS(ca *pki.Authority, names ...string) *tls.Config {
 	var mu sync.Mutex
 	var current *tls.Certificate
 	return &tls.Config{
@@ -148,7 +148,7 @@ func ServerTLS(ca *pki.Authority) *tls.Config {
 			mu.Lock()
 			defer mu.Unlock()
 			if current == nil || halfLifePassed(current.Leaf) {
-				next, err := ca.IssueServer()
+				next, err := ca.IssueServer(names...)
 				if err != nil {
 					return nil, err
 				}

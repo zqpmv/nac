@@ -13,10 +13,15 @@ import (
 
 type Config struct {
 	DatabaseURL string
-	ListenAddr  string
+	ListenAddr  string // панель, HTTPS
 	NodeAddr    string // адрес, на который приходят узлы RADIUS
 	MasterKey   string
 	Timezone    string // по этому времени работают расписания в политиках
+
+	// Имена и адреса, по которым открывают панель. Попадают в её сертификат.
+	Hostnames string
+	// Свой сертификат панели в PEM. Если не задан, его выпускает встроенный центр.
+	CertFile, KeyFile string
 
 	// Если задан, сервер при запуске регистрирует узел local и кладёт его токен в этот файл.
 	LocalNodeTokenFile string
@@ -28,6 +33,9 @@ func Load() (Config, error) {
 		ListenAddr:         listenAddr(),
 		NodeAddr:           env("NAC_NODE_LISTEN_ADDR", ":8443"),
 		Timezone:           env("NAC_TIMEZONE", "UTC"),
+		Hostnames:          env("NAC_HOSTNAMES", "localhost"),
+		CertFile:           os.Getenv("NAC_CERT_FILE"),
+		KeyFile:            os.Getenv("NAC_KEY_FILE"),
 		LocalNodeTokenFile: os.Getenv("NAC_LOCAL_NODE_TOKEN_FILE"),
 	}
 	var err error
@@ -36,6 +44,12 @@ func Load() (Config, error) {
 	}
 	if c.MasterKey, err = required("NAC_MASTER_KEY"); err != nil {
 		return Config{}, err
+	}
+	if len(c.Names()) == 0 {
+		return Config{}, errors.New("NAC_HOSTNAMES has no names")
+	}
+	if (c.CertFile == "") != (c.KeyFile == "") {
+		return Config{}, errors.New("set both NAC_CERT_FILE and NAC_KEY_FILE or neither")
 	}
 	if _, _, err := net.SplitHostPort(c.ListenAddr); err != nil {
 		return Config{}, fmt.Errorf("NAC_LISTEN_ADDR: %w", err)
@@ -47,6 +61,11 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("NAC_TIMEZONE: %w", err)
 	}
 	return c, nil
+}
+
+// Names возвращает Hostnames списком.
+func (c Config) Names() []string {
+	return strings.FieldsFunc(c.Hostnames, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
 type NodeConfig struct{ ServerURL, Token string }
@@ -73,7 +92,7 @@ func LocalURL(path string) (string, error) {
 	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
 		host = "127.0.0.1"
 	}
-	return "http://" + net.JoinHostPort(host, port) + path, nil
+	return "https://" + net.JoinHostPort(host, port) + path, nil
 }
 
 func listenAddr() string { return env("NAC_LISTEN_ADDR", ":8080") }

@@ -1,0 +1,15 @@
+{{define "content"}}
+<p>{{.T "policies.intro"}}</p>
+{{if .Data}}<div class="table"><table>
+<thead><tr>{{if .CanConfig}}<th>{{.T "policies.order"}}</th>{{end}}<th>{{.T "field.name"}}</th><th>{{.T "policies.who"}}</th><th>{{.T "policies.where"}}</th><th>{{.T "policies.when"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
+<tbody>{{range .Data}}<tr{{if not .Enabled}} class="off"{{end}}>
+  {{if $.CanConfig}}<td><form method="post" action="/policies" class="inline"><input type="hidden" name="id" value="{{.ID}}">
+    <button class="plain" name="action" value="up" aria-label="{{$.T "policies.up" .Name}}">↑</button><button class="plain" name="action" value="down" aria-label="{{$.T "policies.down" .Name}}">↓</button></form></td>{{end}}
+  <td><a href="/policies/{{.ID}}">{{.Name}}</a>{{if not .Enabled}} <span class="tag">{{$.T "state.disabled"}}</span>{{end}}</td>
+  <td>{{with .GroupName}}{{.}}{{else}}{{$.T "policies.any_group"}}{{end}}</td>
+  <td>{{with .SwitchName}}{{.}}{{else}}{{$.T "policies.any_switch"}}{{end}}{{with .Port}}, {{.}}{{end}}</td>
+  <td>{{range $i, $d := .Weekdays}}{{if $i}}, {{end}}{{$.T (print "weekday." $d)}}{{end}}{{if .From}}{{if .Weekdays}}, {{end}}{{.From}}–{{.To}}{{else if not .Weekdays}}{{$.T "policies.always"}}{{end}}</td>
+  <td>{{if .VLAN}}<span class="tag ok">VLAN {{.VLAN}} {{.VLANName}}</span>{{else}}<span class="tag bad">{{$.T "policies.deny"}}</span>{{end}}</td>
+</tr>{{end}}</tbody></table></div>{{else}}<p class="empty">{{.T "policies.empty"}}</p>{{end}}
+{{if .CanConfig}}<p><a class="button" href="/policies/new">{{.T "policies.add"}}</a></p>{{end}}
+{{end}}

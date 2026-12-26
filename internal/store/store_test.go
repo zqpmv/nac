@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/zqpmv/nac/internal/access"
 	"github.com/zqpmv/nac/internal/db"
 	"github.com/zqpmv/nac/internal/db/dbtest"
-	"github.com/zqpmv/nac/internal/secretbox"
 )
 
 func testStore(t *testing.T) *Store {
@@ -21,16 +22,16 @@ func testStore(t *testing.T) *Store {
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatal(err)
 	}
-	return New(pool, testBox(t, "ab"), "UTC")
+	return open(t, pool, "ab")
 }
 
-func testBox(t *testing.T, b string) *secretbox.Box {
+func open(t *testing.T, pool *pgxpool.Pool, key string) *Store {
 	t.Helper()
-	box, err := secretbox.New(strings.Repeat(b, 32))
+	s, err := New(pool, strings.Repeat(key, 32), "UTC")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return box
+	return s
 }
 
 func (s *Store) exec(t *testing.T, sql string) {
@@ -60,7 +61,7 @@ func TestAuthorityIsCreatedOnce(t *testing.T) {
 			t.Fatalf("different authorities: %q, %q", first, p)
 		}
 	}
-	if _, err := New(s.pool, testBox(t, "cd"), "UTC").Authority(ctx); err == nil {
+	if _, err := open(t, s.pool, "cd").Authority(ctx); err == nil {
 		t.Fatal("opened with a wrong master key")
 	}
 }
@@ -77,7 +78,8 @@ func TestSnapshot(t *testing.T) {
 		INSERT INTO policies (priority, name, action, enabled) VALUES (5, 'off', 'deny', false);
 		UPDATE settings SET quarantine_vlan_id = 99;`)
 	address := netip.MustParseAddr("192.0.2.1")
-	secret, err := s.AddSwitch(ctx, "sw", address, "", false)
+	const secret = "0123456789abcdef"
+	_, err := s.CreateSwitch(ctx, CLI, Switch{Name: "sw", Address: address, Enabled: true}, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,14 +87,14 @@ func TestSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.IssueCertificate(ctx, ca, "pc-01"); err != nil {
+	if _, err := s.IssueCertificate(ctx, CLI, ca, "pc-01"); err != nil {
 		t.Fatal(err)
 	}
 	before, err := s.SnapshotVersion(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pair, err := s.IssueCertificate(ctx, ca, "pc-01")
+	pair, err := s.IssueCertificate(ctx, CLI, ca, "pc-01")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,15 +124,15 @@ func TestSnapshot(t *testing.T) {
 	if now, _ := s.SnapshotVersion(ctx); now != version {
 		t.Errorf("version %q, snapshot has %q", now, version)
 	}
-	if _, err := s.IssueCertificate(ctx, ca, "printer"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.IssueCertificate(ctx, CLI, ca, "printer"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("certificate for a mac device: %v", err)
 	}
 }
 
-func TestAddSwitchRejectsUnsafeSecret(t *testing.T) {
+func TestCreateSwitchRejectsUnsafeSecret(t *testing.T) {
 	s := testStore(t)
 	for _, bad := range []string{"short", strings.Repeat("a", 65), "sixteen-chars\"}\nx"} {
-		if _, err := s.AddSwitch(context.Background(), "sw", netip.MustParseAddr("192.0.2.1"), bad, true); err == nil {
+		if _, err := s.CreateSwitch(context.Background(), CLI, Switch{Name: "sw", Address: netip.MustParseAddr("192.0.2.1")}, bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
