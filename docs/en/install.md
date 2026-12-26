@@ -16,10 +16,11 @@ Measured with `make load` on a virtual machine with 4 cores that ran the server,
 
 | What | Result |
 | --- | --- |
-| Login with a certificate | 3.2 ms of processor time, one core of a node serves about 300 logins per second |
-| Login by MAC address | 0.35 ms of processor time, 3,600 to 5,900 logins per second |
-| A change in the panel reaches the node | within 1–2 seconds |
-| Panel pages | usually under 0.15 s, the overview and a search through the whole history under 1 s |
+| Login with a certificate | 3–4 ms of processor time, one core of a node serves about 250 logins per second |
+| Login by MAC address | about 0.4 ms of processor time, 2,900 to 5,900 logins per second |
+| A change in the panel reaches the node | within 1–3 seconds |
+| Panel pages | usually under 0.2 s, the overview and a search through the whole history about 1 s |
+| Memory | server 50 MB, node 110 MB, database 1.2 GB |
 
 A switch rechecks every device once an hour, so 50,000 devices make 14 logins per second on average.
 There is plenty of processor time to spare. The history is what takes disk space: about 525 bytes per login.
