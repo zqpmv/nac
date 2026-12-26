@@ -1,0 +1,36 @@
+# Дополнение к compose.yml для test/stand.sh: отдельная сеть и «коммутаторы» с постоянными адресами.
+services:
+  nac:
+    ports: !reset []
+  radius:
+    ports: !reset []
+    networks:
+      default:
+        ipv4_address: 172.31.250.10
+
+  strict: &client
+    build: ./test/client
+    entrypoint: [sleep, infinity]
+    init: true
+    stop_grace_period: 1s
+    volumes: ["${STAND_DIR:?}:/work:ro"]
+    networks:
+      default:
+        ipv4_address: 172.31.250.11
+  legacy:
+    <<: *client
+    networks:
+      default:
+        ipv4_address: 172.31.250.12
+  stranger:
+    <<: *client
+    networks:
+      default:
+        ipv4_address: 172.31.250.13
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+          ip_range: 172.31.250.128/25 # адреса остальных контейнеров
