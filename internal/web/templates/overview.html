@@ -1,0 +1,44 @@
+{{define "content"}}
+<div id="overview">{{template "refresh" (refresh "overview" .Path 30)}}
+{{if .Data.Settings.ObserveVLAN}}<p class="alert">{{.T "overview.observe" .Data.Settings.ObserveVLAN}} {{if .CanConfig}}<a href="/settings">{{.T "overview.observe_change"}}</a>{{end}}</p>{{end}}
+{{if and .CanConfig (not .Data.Steps.Done)}}{{with .Data.Steps}}<section class="panel"><h2>{{$.T "steps.title"}}</h2><p class="hint">{{$.T "steps.intro"}}</p>
+<ol class="steps">
+  <li{{if .VLAN}} class="done"{{end}}><a href="/settings">{{$.T "steps.vlan"}}</a><span>{{$.T "steps.vlan_about"}}</span></li>
+  <li{{if .Switch}} class="done"{{end}}><a href="{{if .Switch}}/switches{{else}}/switches/new{{end}}">{{$.T "steps.switch"}}</a><span>{{$.T "steps.switch_about"}}</span></li>
+  <li{{if .Device}} class="done"{{end}}><a href="{{if .Device}}/devices{{else}}/devices/new{{end}}">{{$.T "steps.device"}}</a><span>{{$.T "steps.device_about"}}</span></li>
+  <li{{if .Policy}} class="done"{{end}}><a href="{{if .Policy}}/policies{{else}}/policies/new{{end}}">{{$.T "steps.policy"}}</a><span>{{$.T "steps.policy_about"}}</span></li>
+  <li{{if .Connected}} class="done"{{end}}><a href="/history">{{$.T "steps.connect"}}</a><span>{{$.T "steps.connect_about"}}</span></li>
+</ol></section>{{end}}{{end}}
+<div class="stats">
+  <a href="/sessions"><span>{{.T "overview.sessions"}}</span><b>{{.Data.Online}}</b></a>
+  <a href="/devices"><span>{{.T "overview.devices"}}</span><b>{{.Data.Devices}}</b></a>
+  <a href="/history?result=accepted"><span>{{.T "overview.accepted"}}</span><b>{{.Data.Accepted}}</b></a>
+  <a href="/history?result=denied"{{if .Data.Denied}} class="bad"{{end}}><span>{{.T "overview.denied"}}</span><b>{{.Data.Denied}}</b></a>
+  {{if .Data.Observed}}<a href="/history?result=observed"><span>{{.T "overview.observed"}}</span><b>{{.Data.Observed}}</b></a>{{end}}
+</div>
+<div class="split">
+<section class="panel"><h2>{{.T "overview.chart"}}</h2>
+  <ul class="legend"><li class="accepted">{{.T "result.accepted"}}</li>{{if .Data.Observed}}<li class="observed">{{.T "result.observed"}}</li>{{end}}<li class="denied">{{.T "result.denied"}}</li></ul>
+  <div class="chart"><div class="scale" aria-hidden="true"><span>{{.Data.Peak}}</span><span>{{.Data.Middle}}</span><span>0</span></div>
+  <div class="bars" aria-hidden="true">{{range .Data.Bars}}<div tabindex="-1"><svg viewBox="0 0 10 100" preserveAspectRatio="none">
+    {{if .Accepted}}<rect class="accepted" width="10" y="{{.AcceptedY}}" height="{{.AcceptedH}}"/>{{end}}{{if .Observed}}<rect class="observed" width="10" y="{{.ObservedY}}" height="{{.ObservedH}}"/>{{end}}{{if .Denied}}<rect class="denied" width="10" y="{{.DeniedY}}" height="{{.DeniedH}}"/>{{end}}</svg>
+    {{if .Labeled}}<span class="hour">{{$.Clock .At}}</span>{{end}}<span class="tip"><b>{{$.Clock .At}}</b>{{$.T "result.accepted"}}: {{.Accepted}}<br>{{if .Observed}}{{$.T "result.observed"}}: {{.Observed}}<br>{{end}}{{$.T "result.denied"}}: {{.Denied}}</span></div>{{end}}</div></div>
+  <details><summary>{{.T "overview.chart_table"}}</summary><div class="table plain"><table>
+  <thead><tr><th>{{.T "field.time"}}</th><th>{{.T "result.accepted"}}</th><th>{{.T "result.observed"}}</th><th>{{.T "result.denied"}}</th></tr></thead>
+  <tbody>{{range .Data.Hours}}{{if .Total}}<tr><td class="num">{{$.Time .At}}</td><td class="num">{{.Accepted}}</td><td class="num">{{.Observed}}</td><td class="num">{{.Denied}}</td></tr>{{end}}{{end}}</tbody></table></div></details>
+</section>
+<section class="panel"><h2>{{.T "overview.nodes"}}</h2>
+{{if .Data.Nodes}}<ul class="list">{{range .Data.Nodes}}<li><span class="dot {{if not .Enabled}}{{else if .Online}}ok{{else}}bad{{end}}"></span><b>{{.Name}}</b>
+  <span class="hint">{{if not .Enabled}}{{$.T "state.disabled"}}{{else if .Online}}{{$.T "overview.online"}}{{else}}{{$.T "overview.offline"}}{{with .LastSeen}}, {{$.T "overview.last_seen" ($.Time .)}}{{end}}{{end}}</span></li>{{end}}</ul>
+{{else}}<p class="empty">{{.T "overview.no_nodes"}}</p>{{end}}
+{{if .Data.Expiring}}<h2>{{.T "overview.expiring"}}</h2>
+<ul class="list">{{range .Data.Expiring}}<li><span class="dot {{if .Expires.Before $.Data.Now}}bad{{else}}warn{{end}}"></span><a href="/devices/{{.DeviceID}}">{{.Name}}</a> <span class="hint">{{if .Expires.Before $.Data.Now}}{{$.T "state.expired"}} {{$.Date .Expires}}{{else}}{{$.T "state.until" ($.Date .Expires)}}{{end}}</span></li>{{end}}</ul>{{end}}
+</section>
+</div>
+<section><h2>{{.T "overview.unknown"}}</h2>
+{{if .Data.Unknown}}<p class="hint">{{.T "overview.unknown_about"}}</p><div class="table"><table>
+<thead><tr><th>MAC</th><th>{{.T "history.place"}}</th><th>{{.T "overview.last_attempt"}}</th>{{if .CanDevices}}<th></th>{{end}}</tr></thead>
+<tbody>{{range .Data.Unknown}}<tr><td><a href="/search?q={{.MAC}}"><code>{{.MAC}}</code></a></td><td data-l="{{$.T "history.place"}}">{{.Switch}} <code>{{.Port}}</code></td><td data-l="{{$.T "overview.last_attempt"}}" class="num">{{$.Time .LastSeen}}</td>{{if $.CanDevices}}<td class="do"><a class="button small" href="/devices/new?method=mac&amp;mac={{.MAC}}">{{$.T "overview.approve"}}</a></td>{{end}}</tr>{{end}}</tbody>
+</table></div>{{else}}<p class="empty">{{.T "overview.no_unknown"}}</p>{{end}}</section>
+</div>
+{{end}}

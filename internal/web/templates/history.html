@@ -1,0 +1,16 @@
+{{define "content"}}
+{{$q := .Data.Filter.Search}}
+<p class="tabs"><a href="/history?q={{$q}}"{{if not .Data.Filter.Result}} aria-current="page"{{end}}>{{.T "history.all"}}</a>{{range $v := results}}<a href="/history?result={{$v}}&amp;q={{$q}}"{{if eq $v $.Data.Filter.Result}} aria-current="page"{{end}}>{{$.T (print "history." $v)}}</a>{{end}}</p>
+<form method="get" action="/history" class="filter" role="search">
+  {{with .Data.Filter.Result}}<input type="hidden" name="result" value="{{.}}">{{end}}
+  <input type="search" name="q" value="{{$q}}" placeholder="{{.T "history.search"}}" aria-label="{{.T "history.search"}}">
+  <button class="secondary">{{.T "action.find"}}</button>
+  {{if $q}}<a href="/history">{{.T "action.reset"}}</a>{{end}}
+  {{if .Data.Refresh}}<span class="live"><span class="dot ok"></span>{{.T "live"}}</span>{{end}}
+</form>
+<div id="events">{{with .Data.Refresh}}{{template "refresh" (refresh "events" . 10)}}{{end}}
+{{if .Data.Events}}{{template "events" (list . .Data.Events)}}
+{{else}}<div class="empty"><p>{{.T "history.empty"}}</p>{{if not (or $q .Data.Filter.Result)}}<p>{{.T "history.first"}}</p>{{end}}</div>{{end}}
+{{with .Data.Next}}<p class="pages"><a href="{{.}}">{{$.T "action.older"}}</a></p>{{end}}
+</div>
+{{end}}

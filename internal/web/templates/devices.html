@@ -1,0 +1,16 @@
+{{define "actions"}}
+<a href="/devices/export" hx-boost="false">{{.T "devices.export"}}</a>
+{{if .CanDevices}}<a href="/devices/import">{{.T "devices.import"}}</a><a class="button" href="/devices/new">{{.T "devices.add"}}</a>{{end}}{{end}}
+{{define "content"}}
+<form method="get" action="/devices" class="filter" role="search">
+  <input type="search" name="q" value="{{.Data.Filter.Search}}" placeholder="{{.T "devices.search"}}" aria-label="{{.T "devices.search"}}">
+  <select name="group" aria-label="{{.T "field.group"}}"><option value="0">{{.T "devices.all_groups"}}</option>
+    {{range .Data.Groups}}<option value="{{.ID}}"{{if eq .ID $.Data.Filter.GroupID}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  <button class="secondary">{{.T "action.find"}}</button>
+  {{if or .Data.Filter.Search .Data.Filter.GroupID}}<a href="/devices">{{.T "action.reset"}}</a>{{end}}
+</form>
+{{if .Data.Devices}}{{template "devices-table" (list . .Data.Devices)}}
+<p class="pages"><span class="hint">{{.T "devices.total" .Data.Total}}</span>{{with .Data.Prev}}<a href="{{.}}">{{$.T "action.previous"}}</a>{{end}}{{with .Data.Next}}<a href="{{.}}">{{$.T "action.next"}}</a>{{end}}</p>
+{{else if or .Data.Filter.Search .Data.Filter.GroupID}}<p class="empty">{{.T "devices.empty"}}</p>
+{{else}}<div class="empty"><p>{{.T "devices.empty"}}</p><p>{{.T "devices.first"}}</p></div>{{end}}
+{{end}}

@@ -1,0 +1,89 @@
+# {{t "setup_switch.header"}} {{.Name}}
+# {{t "setup_switch.console"}}
+{{- if .V600}}
+# {{t "setup_switch.commit"}}
+{{- end}}
+system-view
+{{- range .VLANs}}
+vlan batch{{.}}
+{{- end}}
+{{- if .V600}}
+
+# {{t "setup_switch.local_ip"}}
+radius local-ip {{.Local}}
+{{- end}}
+
+radius-server template nac
+ radius-server shared-key cipher {{.Secret}}
+{{- range .Servers}}
+ radius-server authentication {{.Address}} 1812 weight {{.Weight}}
+ radius-server accounting {{.Address}} 1813 weight {{.Weight}}
+{{- end}}
+ radius-server retransmit 3 timeout 5
+ undo radius-server user-name domain-included
+ quit
+
+# {{t "setup_switch.authorization"}}
+{{- range .Servers}}
+radius-server authorization {{.Address}} shared-key cipher {{$.Secret}}
+{{- end}}
+{{- if not .V600}}
+radius-server authorization calling-station-id decode-mac-format ascii hyphen-split common
+{{- end}}
+
+aaa
+ authentication-scheme nac
+  authentication-mode radius
+  quit
+ accounting-scheme nac
+  accounting-mode radius
+  accounting realtime 10
+  # {{t "setup_switch.start_fail"}}
+  accounting start-fail online
+  quit
+ domain nac
+  authentication-scheme nac
+  accounting-scheme nac
+  radius-server nac
+  quit
+ quit
+
+dot1x-access-profile name nac
+ dot1x authentication-method eap
+ quit
+mac-access-profile name nac
+ quit
+authentication-profile name nac
+ dot1x-access-profile nac
+ mac-access-profile nac
+ authentication dot1x-mac-bypass
+ access-domain nac force
+{{- if .V600}}
+ authentication mode multi-authen
+{{- end}}
+{{- if .Fallback}}
+ # {{t "setup_switch.fallback"}}
+ authentication event authen-server-down action authorize vlan {{.Fallback}}
+{{- end}}
+ quit
+
+# {{t "setup_switch.ports"}}
+{{- range .Ports}}
+interface {{.}}
+ port link-type hybrid
+{{- range $.VLANs}}
+ port hybrid untagged vlan{{.}}
+{{- end}}
+ authentication-profile nac
+ quit
+{{- end}}
+
+# {{t "setup_switch.check"}}
+#   display access-user
+#   display radius-server configuration
+# {{t "setup_switch.rollback"}}
+{{- range .Ports}}
+#   interface {{.}}
+#    undo authentication-profile
+{{- end}}
+# {{t "setup_switch.save"}}

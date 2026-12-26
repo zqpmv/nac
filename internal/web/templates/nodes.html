@@ -1,0 +1,21 @@
+{{define "content"}}
+{{with .Data.Token}}<section class="panel"><h2>{{$.T "nodes.install"}}</h2>
+<p class="alert">{{$.T "nodes.token_once"}}</p>
+<p>{{$.T "nodes.install_env"}}</p>
+<pre class="select">NAC_SERVER_URL=https://{{with $.Data.Address}}{{.}}{{else}}{{$.T "nodes.server_address"}}{{end}}:8443
+NAC_NODE_TOKEN={{.}}</pre>
+<p>{{$.T "nodes.install_run"}}</p>
+<pre class="select">docker compose -f compose.node.yml up -d --build --wait</pre>
+<p>{{$.T "nodes.install_switch"}}</p></section>{{end}}
+<section><h2>{{.T "overview.nodes"}}</h2><p>{{.T "nodes.intro"}}</p>
+<div class="table"><table><thead><tr><th>{{.T "field.name"}}</th><th>{{.T "nodes.state"}}</th>{{if .CanConfig}}<th></th>{{end}}</tr></thead>
+<tbody>{{range .Data.Nodes}}<tr><td>{{.Name}}</td><td>{{if .Online}}<span class="tag ok">{{$.T "overview.online"}}</span>{{else}}<span class="tag bad">{{$.T "overview.offline"}}</span>{{with .LastSeen}} {{$.T "overview.last_seen" ($.Time .)}}{{end}}{{end}}</td>
+{{if $.CanConfig}}<td>{{if ne .Name "local"}}<div class="inline"><form method="post" action="{{$.Path}}" hx-confirm="{{$.T "nodes.token_confirm" .Name}}"><input type="hidden" name="action" value="token"><input type="hidden" name="id" value="{{.ID}}"><button class="plain">{{$.T "nodes.new_token"}}</button></form>
+<form method="post" action="{{$.Path}}" hx-confirm="{{$.T "nodes.delete_confirm" .Name}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="plain">{{$.T "action.delete"}}</button></form></div>{{end}}</td>{{end}}</tr>{{end}}</tbody></table></div>
+{{if .CanConfig}}<form method="post" action="{{.Path}}" class="inline"><input type="hidden" name="action" value="create">
+  <input name="name" required maxlength="100" placeholder="{{.T "field.name"}}" aria-label="{{.T "field.name"}}"><button>{{.T "nodes.add"}}</button></form>{{end}}</section>
+<section><h2>{{.T "backups.title"}}</h2><p>{{.T "backups.intro"}}</p>
+{{if .Data.Backups}}<div class="table"><table><thead><tr><th>{{.T "field.time"}}</th><th>{{.T "backups.file"}}</th><th>{{.T "backups.size"}}</th><th>{{.T "policies.result"}}</th></tr></thead>
+<tbody>{{range .Data.Backups}}<tr><td class="num">{{$.Time .At}}</td><td data-l="{{$.T "backups.file"}}"><code>{{.File}}</code></td><td data-l="{{$.T "backups.size"}}" class="num">{{if .Size}}{{$.Bytes .Size}}{{end}}</td><td data-l="{{$.T "policies.result"}}">{{if .Error}}<span class="tag bad">{{$.T "backups.failed"}}</span> {{.Error}}{{else}}<span class="tag ok">{{$.T "disconnect_result.ok"}}</span>{{end}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<p class="empty">{{.T "backups.empty"}}</p>{{end}}</section>
+{{end}}

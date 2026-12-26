@@ -1,0 +1,8 @@
+{{define "content"}}
+<form method="post" action="/login" class="fields">
+  <label>{{.T "field.login"}}<input name="login" value="{{.Data}}" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+  <label>{{.T "field.password"}}<input type="password" name="password" required autocomplete="current-password"></label>
+  <button>{{.T "login.submit"}}</button>
+</form>
+{{template "languages" .}}
+{{end}}

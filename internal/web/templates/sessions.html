@@ -1,0 +1,27 @@
+{{define "content"}}
+<p class="tabs"><a href="/sessions"{{if not .Data.Filter.Ended}} aria-current="page"{{end}}>{{.T "sessions.online"}}</a><a href="/sessions?ended=1"{{if .Data.Filter.Ended}} aria-current="page"{{end}}>{{.T "sessions.ended"}}</a></p>
+<form method="get" action="/sessions" class="filter" role="search">
+  {{if .Data.Filter.Ended}}<input type="hidden" name="ended" value="1">{{end}}
+  <input type="search" name="q" value="{{.Data.Filter.Search}}" placeholder="{{.T "sessions.search"}}" aria-label="{{.T "sessions.search"}}">
+  <button class="secondary">{{.T "action.find"}}</button>
+  {{if .Data.Filter.Search}}<a href="/sessions{{if .Data.Filter.Ended}}?ended=1{{end}}">{{.T "action.reset"}}</a>{{end}}
+  {{if .Data.Refresh}}<span class="live"><span class="dot ok"></span>{{.T "live"}}</span>{{end}}
+</form>
+{{if .Saved}}<p class="hint">{{.T "sessions.requested"}}</p>{{end}}
+<div id="sessions">{{with .Data.Refresh}}{{template "refresh" (refresh "sessions" . 5)}}{{end}}
+{{if .Data.Sessions}}<div class="table"><table>
+<thead><tr><th>{{.T "field.device"}}</th><th>{{.T "sessions.addresses"}}</th><th>{{.T "history.place"}}</th><th>VLAN</th><th>{{.T "sessions.since"}}</th><th>{{.T "sessions.traffic"}}</th>{{if .Data.Filter.Ended}}<th>{{.T "sessions.end"}}</th>{{else if .CanDevices}}<th></th>{{end}}</tr></thead>
+<tbody>{{range .Data.Sessions}}<tr>
+  <td>{{if .DeviceID}}<a href="/devices/{{.DeviceID}}"><b>{{.DeviceName}}</b></a>{{else}}{{.Identity}}{{end}}</td>
+  <td data-l="{{$.T "sessions.addresses"}}"><code>{{.MAC}}</code>{{with .IP}}<br><code class="hint">{{.}}</code>{{end}}</td><td data-l="{{$.T "history.place"}}">{{.Switch}}{{with .Port}}<br><code class="hint">{{.}}</code>{{end}}</td><td data-l="VLAN" class="num">{{if .VLAN}}{{.VLAN}}{{end}}</td>
+  <td data-l="{{$.T "sessions.since"}}" class="num">{{$.Time .StartedAt}}</td><td data-l="{{$.T "sessions.traffic"}}" class="num">↑ {{$.Bytes .BytesIn}}<br>↓ {{$.Bytes .BytesOut}}</td>
+  {{if $.Data.Filter.Ended}}<td data-l="{{$.T "sessions.end"}}">{{if .EndedAt}}<span class="num">{{$.Time .EndedAt}}</span>{{with .EndCause}}<br><span class="hint">{{$.Code "cause." .}}</span>{{end}}{{else}}{{$.T "sessions.silent" ($.Time .UpdatedAt)}}{{end}}</td>
+  {{else if $.CanDevices}}<td class="do">{{if and .MAC .SwitchID}}<div class="inline">
+    <form method="post" action="/sessions" hx-confirm="{{$.T "sessions.disconnect_confirm" .MAC}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="disconnect"><button class="secondary small">{{$.T "sessions.disconnect"}}</button></form>
+    {{if ne .Platform "other"}}<form method="post" action="/sessions" hx-confirm="{{$.T "sessions.bounce_confirm" .Port}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="bounce"><button class="secondary small">{{$.T "sessions.bounce"}}</button></form>{{end}}</div>{{end}}</td>{{end}}
+</tr>{{end}}</tbody></table></div>
+{{else}}<p class="empty">{{if .Data.Filter.Search}}{{.T "sessions.not_found"}}{{else}}{{.T "sessions.empty"}}{{end}}</p>{{end}}
+{{with .Data.Next}}<p class="pages"><a href="{{.}}">{{$.T "action.older"}}</a></p>{{end}}
+{{if and .Data.Disconnects (not .Data.Filter.Ended)}}<section><h2>{{.T "sessions.requests"}}</h2>{{template "disconnects" (list . .Data.Disconnects)}}</section>{{end}}
+</div>
+{{end}}

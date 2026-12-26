@@ -1,0 +1,248 @@
+# Файл создаёт nac node, правки будут потеряны.
+prefix = /opt
+libdir = ${prefix}/lib
+raddbdir = "{{.Dir}}"
+confdir = ${raddbdir}
+run_dir = "{{.Dir}}"
+name = radiusd
+max_request_time = 30
+cleanup_delay = 5
+max_requests = 16384
+hostname_lookups = no
+
+log {
+	destination = stdout
+	auth = no
+}
+
+security {
+	max_attributes = 200
+	reject_delay = 1
+	status_server = no
+	allow_vulnerable_openssl = no
+	require_message_authenticator = yes
+	limit_proxy_state = yes
+}
+
+proxy_requests = no
+{{range .Switches}}
+client switch_{{.ID}} {
+	{{if .Address.Is4}}ipv4addr{{else}}ipv6addr{{end}} = {{.Address}}
+	secret = "{{.Secret}}"
+	require_message_authenticator = {{if .RequireMessageAuthenticator}}yes{{else}}no{{end}}
+	limit_proxy_state = yes
+}
+{{end}}
+thread pool {
+	start_servers = 5
+	max_servers = 32
+	min_spare_servers = 3
+	max_spare_servers = 10
+	max_requests_per_server = 0
+}
+
+modules {
+	always reject {
+		rcode = reject
+	}
+	always handled {
+		rcode = handled
+	}
+	eap {
+		default_eap_type = tls
+		timer_expire = 60
+		ignore_unknown_eap_types = no
+		max_sessions = ${max_requests}
+		tls-config nac {
+			private_key_file = "{{.State}}/radius.key"
+			certificate_file = "{{.State}}/radius.crt"
+			ca_file = "{{.State}}/ca.crt"
+			cipher_list = "HIGH:!aNULL:!MD5"
+			ecdh_curve = ""
+			# TLS 1.3 в EAP поддерживают не все клиенты и версии Windows.
+			tls_min_version = "1.2"
+			tls_max_version = "1.2"
+			# Без кеша: сертификат проверяется при каждом входе.
+			cache {
+				enable = no
+			}
+		}
+		# Только сертификаты: PEAP, TTLS и MD5 намеренно выключены.
+		tls {
+			tls = nac
+		}
+	}
+	rest {
+		connect_uri = "http://{{.Agent}}"
+		connect_timeout = 2.0
+		authorize {
+			uri = "${..connect_uri}/authorize"
+			method = 'post'
+			body = 'json'
+			timeout = 3.0
+		}
+		post-auth {
+			uri = "${..connect_uri}/authorize"
+			method = 'post'
+			body = 'json'
+			timeout = 3.0
+		}
+		pool {
+			start = 0
+			min = 0
+			max = 32
+			spare = 1
+			uses = 0
+			retry_delay = 1
+			lifetime = 0
+			idle_timeout = 60
+		}
+	}
+	rest rest_accounting {
+		connect_uri = "http://{{.Agent}}"
+		connect_timeout = 2.0
+		accounting {
+			uri = "${..connect_uri}/accounting"
+			method = 'post'
+			body = 'json'
+			timeout = 3.0
+		}
+		pool {
+			start = 0
+			min = 0
+			max = 32
+			spare = 1
+			uses = 0
+			retry_delay = 1
+			lifetime = 0
+			idle_timeout = 60
+		}
+	}
+	rest rest_rejected {
+		connect_uri = "http://{{.Agent}}"
+		connect_timeout = 2.0
+		post-auth {
+			uri = "${..connect_uri}/rejected"
+			method = 'post'
+			body = 'json'
+			timeout = 3.0
+		}
+		pool {
+			start = 0
+			min = 0
+			max = 32
+			spare = 1
+			uses = 0
+			retry_delay = 1
+			lifetime = 0
+			idle_timeout = 60
+		}
+	}
+}
+
+server nac {
+	listen {
+		type = auth
+		ipaddr = *
+		port = 1812
+	}
+
+	listen {
+		type = acct
+		ipaddr = *
+		port = 1813
+	}
+
+	# Если агент не принял данные, ответа не будет и коммутатор пришлёт их снова.
+	accounting {
+		update control {
+			&REST-HTTP-Header += "X-Switch: %{Packet-Src-IP-Address}"
+		}
+		rest_accounting
+	}
+
+	# Коммутатор определяем по адресу, с которого пришёл пакет: к нему привязан ключ RADIUS.
+	# NAS-IP-Address отправитель может написать любой.
+	authorize {
+		if (&EAP-Message) {
+			eap {
+				ok = return
+			}
+		}
+		else {
+			update control {
+				&REST-HTTP-Header += "X-Switch: %{Packet-Src-IP-Address}"
+				&Tmp-Integer-0 := 1
+			}
+			rest {
+				fail = 1
+				invalid = 1
+				notfound = 1
+				reject = 1
+				userlock = 1
+			}
+			if (ok || updated) {
+				update control {
+					&Auth-Type := Accept
+				}
+			}
+			elsif (reject) {
+				reject
+			}
+			else {
+				# Агент не ответил. Молчим: коммутатор сочтёт RADIUS недоступным и перейдёт
+				# на второй узел или на резервный VLAN.
+				update control {
+					&Response-Packet-Type := Do-Not-Respond
+				}
+				handled
+			}
+		}
+	}
+
+	authenticate {
+		eap
+	}
+
+	post-auth {
+		if (&EAP-Message) {
+			update control {
+				&REST-HTTP-Header += "X-Switch: %{Packet-Src-IP-Address}"
+				&Tmp-Integer-0 := 1
+			}
+			rest {
+				fail = 1
+				invalid = 1
+				notfound = 1
+				reject = 1
+				userlock = 1
+			}
+			# В post-auth модуль rest не превращает 401 в reject, проверяем код сами.
+			if (&reply:REST-HTTP-Status-Code == 401) {
+				reject
+			}
+			elsif (!(ok || updated)) {
+				update control {
+					&Response-Packet-Type := Do-Not-Respond
+				}
+			}
+		}
+		Post-Auth-Type REJECT {
+			eap
+			# Отказ до политики: чужой центр, просроченный сертификат, попытка входа по паролю.
+			if (!&control:Tmp-Integer-0) {
+				update request {
+					# Длинный EAP-Message не помещается в буфер JSON модуля rest.
+					&EAP-Message !* ANY
+				}
+				update control {
+					&REST-HTTP-Header += "X-Switch: %{Packet-Src-IP-Address}"
+				}
+				rest_rejected {
+					fail = 1
+					invalid = 1
+				}
+			}
+		}
+	}
+}

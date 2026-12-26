@@ -1,0 +1,37 @@
+{{define "content"}}
+{{if .Admin.MustChangePassword}}<p class="alert">{{.T "profile.must_change"}}</p>{{end}}
+<section class="panel"><h2>{{.T "profile.password"}}</h2>
+<form method="post" action="/profile" class="fields">
+  <input type="hidden" name="action" value="password">
+  <input type="hidden" autocomplete="username" value="{{.Admin.Login}}">
+  <label>{{.T "field.password_current"}}<input type="password" name="current" required autocomplete="current-password"></label>
+  <label>{{.T "field.password_new"}}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+  <label>{{.T "field.password_repeat"}}<input type="password" name="repeat" required minlength="12" autocomplete="new-password"></label>
+  <button>{{.T "profile.password_submit"}}</button>
+</form></section>
+{{if not .Admin.MustChangePassword}}
+<section class="panel"><h2>{{.T "profile.language"}}</h2>
+<form method="post" action="/profile" class="inline">
+  <input type="hidden" name="action" value="language">
+  <select name="language" aria-label="{{.T "profile.language"}}">
+    <option value="">{{.T "language.auto"}}</option>
+    {{range .Languages}}<option value="{{.}}"{{if eq . $.Admin.Language}} selected{{end}}>{{$.T (print "language." .)}}</option>{{end}}
+  </select>
+  <button>{{.T "action.save"}}</button>
+</form></section>
+<section class="panel"><h2>{{.T "profile.recovery"}}</h2>
+<p>{{.T "profile.recovery_intro"}}</p>
+<form method="post" action="/profile" class="fields">
+  <input type="hidden" name="action" value="recovery">
+  <label>{{.T "field.password_current"}}<input type="password" name="current" required autocomplete="current-password"></label>
+  <button>{{.T "profile.recovery_submit"}}</button>
+</form></section>
+<section><h2>{{.T "profile.sessions"}}</h2>
+<div class="table"><table>
+<thead><tr><th>{{.T "field.address"}}</th><th>{{.T "profile.browser"}}</th><th>{{.T "profile.signed_in"}}</th><th>{{.T "profile.last_seen"}}</th></tr></thead>
+<tbody>{{range .Data.Sessions}}<tr><td>{{.Address}}{{if eq .ID $.Data.Current}} <span class="tag ok">{{$.T "profile.this_session"}}</span>{{end}}</td><td class="wrap" data-l="{{$.T "profile.browser"}}">{{.UserAgent}}</td><td class="num" data-l="{{$.T "profile.signed_in"}}">{{$.Time .CreatedAt}}</td><td class="num" data-l="{{$.T "profile.last_seen"}}">{{$.Time .LastSeen}}</td></tr>{{end}}</tbody>
+</table></div>
+<form method="post" action="/profile"><input type="hidden" name="action" value="sessions"><button class="secondary">{{.T "profile.end_sessions"}}</button></form>
+</section>
+{{end}}
+{{end}}

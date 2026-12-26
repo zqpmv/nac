@@ -1,0 +1,28 @@
+{{define "heading"}}{{if .Data.Policy.ID}}{{or .Data.Policy.Name (.T .Title)}}{{else}}{{.T .Title}}{{end}}{{end}}
+{{define "content"}}
+{{$p := .Data.Policy}}
+{{if not .Data.VLANs}}<p class="alert">{{.T "policy.no_vlans"}} <a href="/settings">{{.T "page.settings"}}</a></p>{{end}}
+<section class="panel"><form method="post" action="{{.Path}}" class="fields"><fieldset{{if not .CanConfig}} disabled{{end}}>
+  <input type="hidden" name="action" value="save">
+  <label>{{.T "field.name"}}<input name="name" value="{{$p.Name}}" required maxlength="100" autocomplete="off"></label>
+  <h2>{{.T "policy.conditions"}}</h2><p class="hint">{{.T "policy.conditions_hint"}}</p>
+  <label>{{.T "field.group"}}<select name="group"><option value="0">{{.T "policies.any_group"}}</option>
+    {{range .Data.Groups}}<option value="{{.ID}}"{{if eq .ID $p.GroupID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>{{.T "field.switch"}}<select name="switch"><option value="0">{{.T "policies.any_switch"}}</option>
+    {{range .Data.Switches}}<option value="{{.ID}}"{{if eq .ID $p.SwitchID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>{{.T "field.port"}}<input name="port" value="{{$p.Port}}" autocomplete="off" spellcheck="false"></label>
+  <p class="hint">{{.T "policy.port_hint"}}</p>
+  <fieldset class="days"><legend>{{.T "policy.weekdays"}}</legend>
+    {{range .Data.Weekdays}}<label class="check"><input type="checkbox" name="weekday" value="{{.Number}}"{{if .Checked}} checked{{end}}> {{$.T (print "weekday." .Number)}}</label>{{end}}</fieldset>
+  <div class="pair"><label>{{.T "policy.from"}}<input type="time" name="from" value="{{$p.From}}"></label><label>{{.T "policy.to"}}<input type="time" name="to" value="{{$p.To}}"></label></div>
+  <p class="hint">{{.T "policy.hours_hint"}}</p>
+  <h2>{{.T "policies.result"}}</h2>
+  <label>{{.T "policy.vlan"}}<select name="vlan" required><option value="">{{.T "policy.choose"}}</option>
+    {{range .Data.VLANs}}<option value="{{.ID}}"{{if eq .ID $p.VLAN}} selected{{end}}>VLAN {{.ID}} {{.Name}}</option>{{end}}
+    <option value="deny"{{if and $p.ID (not $p.VLAN)}} selected{{end}}>{{.T "policies.deny"}}</option></select></label>
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{if $p.Enabled}} checked{{end}}> {{.T "policy.enabled"}}</label>
+  {{if .CanConfig}}<button>{{.T "action.save"}}</button>{{end}}
+</fieldset></form></section>
+{{if and $p.ID .CanConfig}}<section class="danger"><h2>{{.T "policy.delete"}}</h2>
+<form method="post" action="{{.Path}}" hx-confirm="{{.T "policy.delete_confirm" $p.Name}}"><input type="hidden" name="action" value="delete"><button class="danger">{{.T "action.delete"}}</button></form></section>{{end}}
+{{end}}

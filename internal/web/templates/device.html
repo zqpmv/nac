@@ -1,0 +1,50 @@
+{{define "heading"}}{{if .Data.Device.ID}}{{.Data.Device.Name}}{{else}}{{.T .Title}}{{end}}{{end}}
+{{define "content"}}
+{{$d := .Data.Device}}{{$cert := eq $d.Method "certificate"}}
+{{if $d.ID}}
+<section class="panel facts">
+{{with .Data.Session}}<p class="now"><span class="dot ok"></span><b>{{$.T "device.online"}}</b></p>
+<dl><div><dt>{{$.T "field.switch"}}</dt><dd>{{.Switch}}</dd></div><div><dt>{{$.T "field.port"}}</dt><dd><code>{{.Port}}</code></dd></div>{{if .VLAN}}<div><dt>VLAN</dt><dd><code>{{.VLAN}}</code></dd></div>{{end}}
+<div><dt>IP</dt><dd><code>{{or .IP "—"}}</code></dd></div><div><dt>MAC</dt><dd><code>{{.MAC}}</code></dd></div><div><dt>{{$.T "sessions.since"}}</dt><dd>{{$.Time .StartedAt}}</dd></div></dl>
+{{if and $.CanDevices .MAC .SwitchID}}<form method="post" action="/sessions" hx-confirm="{{$.T "sessions.disconnect_confirm" .MAC}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="disconnect"><button class="secondary small">{{$.T "sessions.disconnect"}}</button></form>{{end}}
+{{else}}<p class="now"><span class="dot"></span><b>{{.T "device.offline"}}</b> {{template "device-state" (list . $d)}}</p>
+{{if .Data.Events}}{{template "advice" (list . (index .Data.Events 0))}}
+{{else if and $cert (not $d.CertExpires)}}<p>{{.T "device.next_package"}}</p>
+{{else}}<p>{{.T "device.next_connect"}}</p>{{end}}{{end}}
+</section>
+{{else}}<p class="tabs"><a href="/devices/new"{{if $cert}} aria-current="page"{{end}}>{{.T "device.kind_certificate"}}</a><a href="/devices/new?method=mac"{{if not $cert}} aria-current="page"{{end}}>{{.T "device.kind_mac"}}</a></p>
+<p>{{if $cert}}{{.T "device.about_certificate"}}{{else}}{{.T "device.about_mac"}}{{end}}</p>{{end}}
+<div class="split even">
+<section class="panel"><h2>{{.T "device.settings"}}</h2>
+<form method="post" action="{{.Path}}" class="fields">
+<fieldset{{if not .CanDevices}} disabled{{end}}>
+  <input type="hidden" name="action" value="save"><input type="hidden" name="method" value="{{$d.Method}}">
+  <label>{{if $cert}}{{.T "field.computer"}}{{else}}{{.T "field.name"}}{{end}}<input name="name" value="{{$d.Name}}"{{if $cert}} required{{if $d.ID}} readonly{{end}}{{end}} spellcheck="false" autocomplete="off"></label>
+  {{if $cert}}<p class="hint">{{.T "device.name_hint"}}</p>{{end}}
+  <label>{{if $cert}}{{.T "field.mac_optional"}}{{else}}{{.T "field.mac"}}{{end}}<input class="mono" name="mac" value="{{$d.MAC}}"{{if not $cert}} required{{end}} placeholder="00:e0:fc:12:34:56" spellcheck="false" autocomplete="off"></label>
+  {{if $cert}}<p class="hint">{{.T "device.mac_hint"}}</p>{{end}}
+  <label>{{.T "field.group"}}<select name="group"><option value="0">{{.T "device.no_group"}}</option>
+    {{range .Data.Groups}}<option value="{{.ID}}"{{if eq .ID $d.GroupID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <p class="hint">{{.T "device.group_hint"}}</p>
+  <label>{{.T "field.note"}}<input name="note" value="{{$d.Note}}" maxlength="500" autocomplete="off"></label>
+  <label>{{.T "field.expires"}}<input type="datetime-local" name="expires" value="{{.Data.Expires}}"></label>
+  <label class="check"><input type="checkbox" name="enabled" value="1"{{if $d.Enabled}} checked{{end}}> {{.T "field.enabled"}}</label>
+  {{if .CanDevices}}<button>{{.T "action.save"}}</button>{{end}}
+</fieldset>
+</form></section>
+{{if and $d.ID .CanDevices $cert}}<section class="panel"><h2>{{.T "device.package"}}</h2>
+{{if $d.CertExpires}}<p>{{.T "device.certificate_until" (.Date $d.CertExpires)}} <b>{{.T "device.package_replace"}}</b></p>{{end}}
+<p>{{.T "device.package_intro"}}</p>
+<form method="post" action="{{.Path}}" class="fields" hx-boost="false">
+  <input type="hidden" name="action" value="certificate">
+  <label>{{.T "device.package_password"}}<input type="password" name="password" required minlength="12" pattern="[ -~]+" autocomplete="new-password"></label>
+  <p class="hint">{{.T "device.package_hint"}}</p>
+  <button{{if $d.CertExpires}} class="secondary"{{end}}>{{.T "device.package_submit"}}</button>
+</form></section>{{end}}
+</div>
+{{if $d.ID}}<section><h2>{{.T "device.attempts"}}</h2>
+{{if .Data.Events}}{{template "events" (list . .Data.Events)}}{{else}}<p class="empty">{{.T "device.no_attempts"}}</p>{{end}}
+<p><a href="/history?q={{$d.Name}}">{{.T "device.all_attempts"}}</a> · <a href="/sessions?ended=1&amp;q={{$d.Name}}">{{.T "device.sessions"}}</a></p></section>{{end}}
+{{if and $d.ID .CanDevices}}<section class="danger"><h2>{{.T "device.delete"}}</h2><p class="hint">{{.T "device.delete_about"}}</p>
+<form method="post" action="{{.Path}}" hx-confirm="{{.T "device.delete_confirm" $d.Name}}"><input type="hidden" name="action" value="delete"><button class="danger">{{.T "action.delete"}}</button></form></section>{{end}}
+{{end}}

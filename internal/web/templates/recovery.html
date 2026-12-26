@@ -1,0 +1,5 @@
+{{define "content"}}
+<p>{{.T "recovery.intro"}}</p>
+<ul class="codes">{{range .Data}}<li><code>{{.}}</code></li>{{end}}</ul>
+<p><a class="button" href="/">{{.T "recovery.next"}}</a></p>
+{{end}}

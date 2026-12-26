@@ -1,0 +1,10 @@
+{{define "actions"}}{{if .CanConfig}}<a class="button" href="/switches/new">{{.T "switches.add"}}</a>{{end}}{{end}}
+{{define "content"}}
+{{if .Data}}<div class="table"><table>
+<thead><tr><th>{{.T "field.name"}}</th><th>{{.T "field.address"}}</th><th>{{.T "field.state"}}</th><th>{{.T "switches.last_seen"}}</th>{{if .CanConfig}}<th></th>{{end}}</tr></thead>
+<tbody>{{range .Data}}<tr{{if not .Enabled}} class="off"{{end}}><td><a href="/switches/{{.ID}}"><b>{{.Name}}</b></a><br><span class="hint">{{$.T (print "platform." .Platform)}}</span></td><td data-l="{{$.T "field.address"}}"><code>{{.Address}}</code></td>
+<td data-l="{{$.T "field.state"}}">{{if .Enabled}}<span class="tag ok">{{$.T "state.enabled"}}</span>{{else}}<span class="tag bad">{{$.T "state.disabled"}}</span>{{end}}{{if not .RequireMessageAuthenticator}} <span class="tag warn">{{$.T "switches.no_authenticator"}}</span>{{end}}</td>
+<td data-l="{{$.T "switches.last_seen"}}">{{if .LastSeen}}<span class="num">{{$.Time .LastSeen}}</span>{{else}}<span class="hint">{{$.T "switches.never"}}</span>{{end}}</td>
+{{if $.CanConfig}}<td class="do">{{if ne .Platform "other"}}<a class="button secondary small" href="/switches/{{.ID}}/setup">{{$.T "switches.commands"}}</a>{{end}}</td>{{end}}</tr>{{end}}</tbody>
+</table></div>{{else}}<div class="empty"><p>{{.T "switches.empty"}}</p><p>{{.T "switches.first"}}</p></div>{{end}}
+{{end}}

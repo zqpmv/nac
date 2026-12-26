@@ -1,0 +1,12 @@
+{{define "content"}}
+<p>{{.T "setup.intro"}}</p>
+<p><code>docker compose exec nac nac setup-code</code></p>
+<form method="post" action="/setup" class="fields">
+  <label>{{.T "setup.code"}}<input name="code" value="{{.Data.Code}}" required autocomplete="off" spellcheck="false"></label>
+  <label>{{.T "field.login"}}<input name="login" value="{{.Data.Login}}" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+  <label>{{.T "field.password_new"}}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+  <label>{{.T "field.password_repeat"}}<input type="password" name="repeat" required minlength="12" autocomplete="new-password"></label>
+  <button>{{.T "setup.submit"}}</button>
+</form>
+{{template "languages" .}}
+{{end}}
