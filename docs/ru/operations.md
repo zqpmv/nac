@@ -43,12 +43,12 @@ docker compose -f compose.node.yml build --pull --no-cache
 docker compose -f compose.node.yml up -d --wait
 ```
 
-**Как вернуть прежнюю версию.** База новой версии со старой программой не работает, поэтому нужны обе команды:
+**Как вернуть прежнюю версию.** База новой версии со старой программой не работает, поэтому вместе с программой верните копию:
 
 ```sh
 git checkout <прежняя версия>
+docker compose build
 make restore FILE=backups/nac-....dump   # копия, созданная перед обновлением
-make up
 ```
 
 ## Резервные копии

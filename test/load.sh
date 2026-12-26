@@ -118,3 +118,6 @@ sql "INSERT INTO admins (login, password_hash, role, language) VALUES ('load', '
 panel=https://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q nac)"):8080
 "$STAND_DIR/load" pages "$panel" "$token" / /devices '/devices?q=pc-1234' '/devices?page=500' "/devices/$((devices / 2))" /groups /policies /switches /switches/5 \
   /sessions '/sessions?q=pc-1234' '/sessions?q=absent-name' '/sessions?ended=1' /history '/history?q=pc-1234' '/history?q=absent-name' '/history?result=observed' /search?q=pc-1234 /search?q=absent-name /audit /devices/export
+
+step "memory"
+docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(docker compose ps -q nac radius postgres)

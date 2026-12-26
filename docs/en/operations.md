@@ -44,12 +44,12 @@ docker compose -f compose.node.yml build --pull --no-cache
 docker compose -f compose.node.yml up -d --wait
 ```
 
-**Going back to the previous version.** An older program does not work with a newer database, so you need both steps:
+**Going back to the previous version.** An older program does not work with a newer database, so restore the backup together with the program:
 
 ```sh
 git checkout <previous version>
+docker compose build
 make restore FILE=backups/nac-....dump   # the backup made before the update
-make up
 ```
 
 ## Backups
