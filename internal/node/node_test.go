@@ -65,12 +65,15 @@ func TestAuthorize(t *testing.T) {
 	a := &api{record: func(r store.Record) { events = append(events, *r.Event) }, decided: tr.decided}
 	a.engine.Store(engine)
 	body := `{"User-Name":{"type":"string","value":["00e0fc123456"]},"Calling-Station-Id":{"type":"string","value":["00-e0-fc-12-34-56"]},"NAS-Port":{"type":"integer","value":[7]}}`
+	huawei := strings.Replace(body, `"NAS-Port":{"type":"integer","value":[7]}`, `"NAS-Port-Id":{"type":"string","value":["slot=0;subslot=0;port=25;vlanid=1;interfaceName=GigabitEthernet0/0/25"]}`, 1)
 	for _, c := range []struct {
 		name, sw, body string
 		status         int
 	}{
 		{"accept", "192.0.2.1", body, 200},
 		{"reject", "192.0.2.2", body, 401},
+		{"huawei port", "192.0.2.1", huawei, 200},
+		{"probe leaves no event", "192.0.2.1", `{"User-Name":{"type":"string","value":["nac-probe"]}}`, 401},
 		{"no switch address", "", body, 400},
 		{"broken json", "192.0.2.1", "{", 400},
 	} {
@@ -85,7 +88,7 @@ func TestAuthorize(t *testing.T) {
 			t.Errorf("%s: %s", c.name, w.Body)
 		}
 	}
-	if len(events) != 2 || events[0].Port != "7" || !events[0].Accepted || events[1].Reason != access.ReasonUnknownSwitch {
+	if len(events) != 3 || events[2].Port != "GigabitEthernet0/0/25" || events[0].Port != "7" || !events[0].Accepted || events[1].Reason != access.ReasonUnknownSwitch {
 		t.Errorf("events: %+v", events)
 	}
 }

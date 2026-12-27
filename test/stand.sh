@@ -76,6 +76,8 @@ check "unknown MAC" "$(mab aabbccddeeff aa-bb-cc-dd-ee-ff)" reject
 check "password instead of a certificate" "$(mab ivan 02-00-00-00-00-09)" reject
 check "no Message-Authenticator, strict switch" "$(raw strict "$strict_secret" 00e0fc123456)" timeout
 check "no Message-Authenticator, legacy switch" "$(raw legacy "$legacy_secret" 00e0fc123456)" accept
+check "switch probes the server" "$(mab nac-probe 02-00-00-00-00-09)" reject
+check "the probe is not in the history" "$(eventually "SELECT count(*) = 0 FROM auth_events WHERE identity = 'nac-probe'")" yes
 check "wrong RADIUS secret" "$(docker compose exec -T strict client mab $RADIUS "$legacy_secret" 00e0fc123456 00-e0-fc-12-34-56)" timeout
 check "unregistered switch" "$(raw stranger "$strict_secret" 00e0fc123456)" timeout
 

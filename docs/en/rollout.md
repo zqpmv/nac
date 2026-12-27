@@ -4,7 +4,8 @@
 
 The order is one port first, then observation, and only then denials. Every step has a quick way back.
 
-> The Huawei commands follow public descriptions and have not been tested on a real switch yet. This makes step 2 mandatory.
+> The Huawei commands follow the documentation and have not been tested on a real switch yet. This makes step 2 mandatory.
+> For V200 firmware there is a [detailed trial guide](huawei-v200.md).
 
 ## 1. Prepare the list
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/zqpmv/nac/internal/node"
 	"github.com/zqpmv/nac/internal/store"
 )
 
@@ -56,7 +57,8 @@ func (s *server) switchSetup(r *request) error {
 func (s *server) switchCommands(r *request, p setupPage) (string, error) {
 	type radius struct {
 		Address netip.Addr
-		Weight  int // коммутатор выбирает сервер с большим весом
+		Source  string // с какого адреса спрашивать: по нему узел узнаёт коммутатор
+		Weight  int    // коммутатор выбирает сервер с большим весом
 	}
 	servers := []radius{}
 	for i, v := range []string{p.Server, p.Second} {
@@ -67,7 +69,11 @@ func (s *server) switchCommands(r *request, p setupPage) (string, error) {
 		if err != nil || address.IsLoopback() || address.Zone() != "" || i > 0 && address == servers[0].Address {
 			return "", store.UserError("address")
 		}
-		servers = append(servers, radius{address, 80 - 40*i})
+		source := ""
+		if p.Switch.Platform == store.PlatformHuaweiV200 && address.Is4() && p.Switch.Address.Is4() {
+			source = " source ip-address " + p.Switch.Address.String()
+		}
+		servers = append(servers, radius{address, source, 80 - 40*i})
 	}
 	ports, ok := expandPorts(p.Ports)
 	if !ok {
@@ -101,7 +107,7 @@ func (s *server) switchCommands(r *request, p setupPage) (string, error) {
 	var out bytes.Buffer
 	err = t.ExecuteTemplate(&out, "huawei.txt", map[string]any{
 		"V600": p.Switch.Platform == store.PlatformHuaweiV600, "Name": p.Switch.Name, "Local": p.Switch.Address,
-		"Servers": servers, "Secret": secret, "VLANs": vlans, "Fallback": p.Fallback, "Ports": ports,
+		"Servers": servers, "Secret": secret, "VLANs": vlans, "Fallback": p.Fallback, "Ports": ports, "Probe": node.ProbeUser,
 	})
 	return out.String(), err
 }
