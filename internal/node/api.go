@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +43,10 @@ func (a *api) handler() http.Handler {
 	return mux
 }
 
+// ProbeUser это имя, под которым коммутатор проверяет, ожил ли RADIUS. Ему хватает любого ответа,
+// поэтому узел всегда отказывает и не пишет такие проверки в историю.
+const ProbeUser = "nac-probe"
+
 // attrs разбирает JSON модуля rlm_rest.
 type attrs map[string]struct {
 	Value []any `json:"value"`
@@ -54,6 +59,18 @@ func (a attrs) get(names ...string) string {
 		}
 	}
 	return ""
+}
+
+// port возвращает имя порта. Huawei по умолчанию пишет slot=0;subslot=0;port=1;vlanid=10;interfaceName=GigabitEthernet0/0/1:
+// номер VLAN меняется при каждом входе, поэтому для политик и истории нужно только имя.
+func (a attrs) port() string {
+	port := a.get("NAS-Port-Id", "NAS-Port")
+	for part := range strings.SplitSeq(port, ";") {
+		if k, v, ok := strings.Cut(part, "="); ok && strings.EqualFold(strings.TrimSpace(k), "interfaceName") && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return port
 }
 
 // number читает целое число, для отсутствующего и неверного возвращает ноль.
@@ -82,7 +99,7 @@ func parse(w http.ResponseWriter, r *http.Request) (attrs, netip.Addr, bool) {
 func parseAccess(w http.ResponseWriter, r *http.Request) (access.Request, bool) {
 	at, sw, ok := parse(w, r)
 	return access.Request{
-		Switch: sw, Port: at.get("NAS-Port-Id", "NAS-Port"),
+		Switch: sw, Port: at.port(),
 		UserName: at.get("User-Name"), CallingMAC: at.get("Calling-Station-Id"),
 		CertName: at.get("TLS-Client-Cert-Common-Name"), CertSerial: at.get("TLS-Client-Cert-Serial"),
 	}, ok
@@ -91,6 +108,10 @@ func parseAccess(w http.ResponseWriter, r *http.Request) (access.Request, bool) 
 func (a *api) authorize(w http.ResponseWriter, r *http.Request) {
 	req, ok := parseAccess(w, r)
 	if !ok {
+		return
+	}
+	if req.UserName == ProbeUser {
+		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	now := time.Now()
@@ -155,7 +176,7 @@ func (a *api) accounting(w http.ResponseWriter, r *http.Request) {
 	u := store.SessionUpdate{
 		At: time.Now().Add(-time.Duration(at.number("Acct-Delay-Time")) * time.Second), Status: accountingStatus[at.get("Acct-Status-Type")],
 		Switch: sw, ID: at.get("Acct-Session-Id"), MAC: at.get("Calling-Station-Id"), Identity: at.get("User-Name"),
-		Port: at.get("NAS-Port-Id", "NAS-Port"), IP: at.get("Framed-IP-Address"), Seconds: at.number("Acct-Session-Time"),
+		Port: at.port(), IP: at.get("Framed-IP-Address"), Seconds: at.number("Acct-Session-Time"),
 		BytesIn:  at.number("Acct-Input-Gigawords")<<32 + at.number("Acct-Input-Octets"),
 		BytesOut: at.number("Acct-Output-Gigawords")<<32 + at.number("Acct-Output-Octets"),
 		Cause:    at.get("Acct-Terminate-Cause"),

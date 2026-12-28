@@ -2,6 +2,11 @@
 # {{t "setup_switch.console"}}
 {{- if .V600}}
 # {{t "setup_switch.commit"}}
+{{- else}}
+# {{t "setup_switch.before"}}
+{{- range .Ports}}
+#   display current-configuration interface {{.}}
+{{- end}}
 {{- end}}
 system-view
 {{- range .VLANs}}
@@ -16,11 +21,19 @@ radius local-ip {{.Local}}
 radius-server template nac
  radius-server shared-key cipher {{.Secret}}
 {{- range .Servers}}
- radius-server authentication {{.Address}} 1812 weight {{.Weight}}
- radius-server accounting {{.Address}} 1813 weight {{.Weight}}
+ radius-server authentication {{.Address}} 1812{{.Source}} weight {{.Weight}}
+ radius-server accounting {{.Address}} 1813{{.Source}} weight {{.Weight}}
 {{- end}}
  radius-server retransmit 3 timeout 5
  undo radius-server user-name domain-included
+{{- if not .V600}}
+ # {{t "setup_switch.authenticator"}}
+ radius-server attribute message-authenticator access-request
+{{- if .Fallback}}
+ # {{t "setup_switch.probe"}}
+ radius-server testuser username {{.Probe}} password cipher Nac-Probe-7431
+{{- end}}
+{{- end}}
  quit
 
 # {{t "setup_switch.authorization"}}
@@ -28,7 +41,16 @@ radius-server template nac
 radius-server authorization {{.Address}} shared-key cipher {{$.Secret}}
 {{- end}}
 {{- if not .V600}}
+{{- if .Local.Is4}}
+# {{t "setup_switch.local_ip"}}
+radius-server authorization server-source ip-address {{.Local}}
+{{- end}}
+undo radius-server authorization hw-ext-specific command bounce-port disable
 radius-server authorization calling-station-id decode-mac-format ascii hyphen-split common
+# {{t "setup_switch.check_fail"}}
+authorization-info check-fail policy offline
+# {{t "setup_switch.pre_authen"}}
+undo authentication pre-authen-access enable
 {{- end}}
 
 aaa
@@ -64,6 +86,9 @@ authentication-profile name nac
 {{- if .Fallback}}
  # {{t "setup_switch.fallback"}}
  authentication event authen-server-down action authorize vlan {{.Fallback}}
+{{- if not .V600}}
+ authentication event authen-server-up action re-authen
+{{- end}}
 {{- end}}
  quit
 
@@ -71,8 +96,12 @@ authentication-profile name nac
 {{- range .Ports}}
 interface {{.}}
  port link-type hybrid
+{{- if $.V600}}
 {{- range $.VLANs}}
  port hybrid untagged vlan{{.}}
+{{- end}}
+{{- else if $.Fallback}}
+ port hybrid untagged vlan {{$.Fallback}}
 {{- end}}
  authentication-profile nac
  quit
@@ -81,6 +110,9 @@ interface {{.}}
 # {{t "setup_switch.check"}}
 #   display access-user
 #   display radius-server configuration
+{{- if not .V600}}
+#   display radius-server authorization configuration
+{{- end}}
 # {{t "setup_switch.rollback"}}
 {{- range .Ports}}
 #   interface {{.}}
