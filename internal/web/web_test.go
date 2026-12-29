@@ -263,7 +263,7 @@ func checkArchive(t *testing.T, archive string) {
 		!regexp.MustCompile(`<TrustedRootCA>([0-9a-f]{2} ){19}[0-9a-f]{2}<`).Match(ps) {
 		t.Errorf("windows script:\n%s", ps)
 	}
-	if sh := files["enroll-linux.sh"]; !bytes.HasPrefix(sh, []byte("#!/bin/sh")) || bytes.Contains(sh, []byte("{{")) {
+	if sh := files["enroll-linux.sh"]; !bytes.HasPrefix(sh, []byte("#!/bin/sh")) || bytes.Contains(sh, []byte("{{")) || !bytes.Contains(sh, []byte("802-1x.optional yes")) {
 		t.Errorf("linux script:\n%s", sh)
 	}
 }
@@ -359,7 +359,7 @@ func TestSessionsAndSwitchSetup(t *testing.T) {
 		"interface GE1/0/9\n", " port hybrid untagged vlan 20 21\n", "authorize vlan 11\n", "Держите открытой консоль"}) || strings.Contains(body, "GE1/0/4") {
 		t.Errorf("commands:\n%s", body)
 	}
-	if strings.Contains(body, "server-source") || strings.Contains(body, "testuser") {
+	if strings.Contains(body, "server-source") || strings.Contains(body, "undo port default vlan") || strings.Contains(body, "testuser") {
 		t.Errorf("V600 got V200 commands:\n%s", body)
 	}
 
@@ -369,10 +369,10 @@ func TestSessionsAndSwitchSetup(t *testing.T) {
 	if !containsAll(body, []string{"authentication 192.0.2.100 1812 source ip-address 192.0.2.2 weight 80\n", "accounting 192.0.2.100 1813 source ip-address 192.0.2.2 weight 80\n",
 		" radius-server attribute message-authenticator access-request\n", "\nradius-server authorization server-source ip-address 192.0.2.2\n",
 		" radius-server testuser username nac-probe password cipher ", "\nauthorization-info check-fail policy offline\n", "\nundo authentication pre-authen-access enable\n",
-		" authentication event authen-server-up action re-authen\n", " port hybrid untagged vlan 11\n"}) || strings.Contains(body, "untagged vlan 10") || strings.Contains(body, "local-ip") {
+		" authentication event authen-server-up action re-authen\n", " undo port default vlan\n port link-type hybrid\n port hybrid untagged vlan 11\n", "прежний VLAN"}) || strings.Contains(body, "untagged vlan 10") || strings.Contains(body, "local-ip") {
 		t.Errorf("V200 commands:\n%s", body)
 	}
-	if body = b.want(200, v200, "", v200, "server", "192.0.2.100", "ports", "GigabitEthernet0/0/25"); strings.Contains(body, "testuser") || strings.Contains(body, "hybrid untagged") {
+	if body = b.want(200, v200, "", v200, "server", "192.0.2.100", "ports", "GigabitEthernet0/0/25"); strings.Contains(body, "testuser") || strings.Contains(body, "\n port hybrid untagged") {
 		t.Errorf("V200 commands without a fallback VLAN:\n%s", body)
 	}
 }
