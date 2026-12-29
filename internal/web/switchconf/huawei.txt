@@ -93,8 +93,14 @@ authentication-profile name nac
  quit
 
 # {{t "setup_switch.ports"}}
+{{- if not .V600}}
+# {{t "setup_switch.old_vlan"}}
+{{- end}}
 {{- range .Ports}}
 interface {{.}}
+{{- if not $.V600}}
+ undo port default vlan
+{{- end}}
  port link-type hybrid
 {{- if $.V600}}
 {{- range $.VLANs}}
@@ -117,5 +123,11 @@ interface {{.}}
 {{- range .Ports}}
 #   interface {{.}}
 #    undo authentication-profile
+{{- if not $.V600}}
+#    undo port hybrid vlan all
+#    port hybrid untagged vlan 1
+#    port link-type access
+#    port default vlan <{{t "setup_switch.old_number"}}>
+{{- end}}
 {{- end}}
 # {{t "setup_switch.save"}}

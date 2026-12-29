@@ -3,7 +3,8 @@
 [Rollout](rollout.md) · [Operations](operations.md) · [Русский](../ru/huawei-v200.md)
 
 How to turn access control on for the first time, on one port. The commands were checked against the Huawei documentation for
-V200R022C00 (S5731-S, S5731S-S and others), but not on a real switch yet.
+V200R022C00 (S5731-S, S5731S-S and others). Login and VLAN assignment were tested on a real S5731S, the rest of the table below
+was not.
 
 ## Before you start
 
@@ -49,8 +50,12 @@ by default. Connect the computer directly.
    and the secret are fine. If there is no answer, check the address, the secret and UDP 1812.
 5. Paste the commands for the port and connect the computer.
 
-If the port was access or trunk with VLANs assigned, the switch may refuse `port link-type hybrid`. Reset the port to its
-default settings or take another one.
+Was the port an access port with a VLAN assigned? The command `undo port default vlan` removes that VLAN. Without it the switch
+stops at the question `This command will delete VLANs on this port. Continue?[Y/N]`. On a port of another type the command fails,
+which is harmless.
+
+Does the question still appear? Then the port was a trunk. Answer `N` and find out what is connected to it: usually it is another
+switch or an access point, and such ports must not have access control.
 
 ## What to check
 
@@ -90,9 +95,13 @@ Change this line whenever the gateway changes: with a wrong MAC the devices lose
 ```
 interface GigabitEthernet0/0/10
  undo authentication-profile
+ undo port hybrid vlan all
+ port hybrid untagged vlan 1
+ port link-type access
+ port default vlan 10
 ```
 
-Then restore the port type and VLANs from the settings you saved. The other commands do not affect ports without
+Replace 10 with the old VLAN of the port from the settings you saved. The other commands do not affect ports without
 `authentication-profile nac`.
 
 ## Sources
@@ -100,4 +109,5 @@ Then restore the port type and VLANs from the settings you saved. The other comm
 - [CoA and DM setup, V200R022C00](https://support.huawei.cn/enterprise/en/doc/EDOC1100277032/e93f1c34/configuring-the-radius-coa-or-dm-function)
 - [Fallback VLAN when RADIUS is down, V200R022C00](https://support.huawei.cn/enterprise/en/doc/EDOC1100277032/9a29af14/example-for-configuring-8021x-authentication-escape-used-when-both-the-active-and-standby-radius-servers-are-faulty)
 - [RADIUS commands, V200R022C00 (Chinese)](https://support.huawei.com/enterprise/zh/doc/EDOC1100276969/36562c7b)
+- [Changing the port type, V200R022C00](https://support.huawei.cn/enterprise/en/doc/EDOC1100277028/360ced5b/how-do-i-change-the-link-type-of-an-interface)
 - [NAC restrictions, V200R022C00 (Chinese)](https://support.huawei.com/enterprise/zh/doc/EDOC1100277024/2e45b3b2)

@@ -4,7 +4,7 @@
 
 The order is one port first, then observation, and only then denials. Every step has a quick way back.
 
-> The Huawei commands follow the documentation and have not been tested on a real switch yet. This makes step 2 mandatory.
+> The Huawei commands follow the documentation. Login and VLAN assignment were tested on a real S5731S. Step 2 is mandatory.
 > For V200 firmware there is a [detailed trial guide](huawei-v200.md).
 
 ## 1. Prepare the list
@@ -74,11 +74,44 @@ Wait at least a week, so that rare devices show up: laptops back from holidays, 
    them again at once.
 3. If something goes wrong, turn observe mode back on. It takes effect within seconds.
 
+## Access switches
+
+Turn access control on at the switch the device itself is plugged into. Do not turn it on at a core port that leads to another
+switch: a single mistake cuts off everyone behind it, and that switch may not pass 802.1X packets.
+
+Leave out the ports that lead to:
+
+- other switches, the router and the firewall;
+- the NAC server, the domain controller, DHCP and other servers;
+- Wi-Fi access points: access control would also see the Wi-Fi clients behind such a port.
+
+For every switch:
+
+1. Find the model and firmware with `display version` and the neighbours with `display lldp neighbor brief`. Save the
+   configuration.
+2. Check that it has its own management IP address and reaches the NAC server from it. Add it to NAC as a separate entry with
+   this address.
+3. Check the uplink on both ends. It must carry every VLAN from the policies, plus the fallback and quarantine VLANs. If a VLAN
+   is missing on the uplink, access is allowed but the device has no network.
+4. Start with one port as in section 2, then turn on observe mode and move ports in groups.
+5. Run `save` on this switch after every tested group. Start the next switch after a day without complaints.
+
+The NAC server needs a permanent IP address, because every switch has it in its settings. Before the second switch, set up a
+[second RADIUS node](install.md) or at least test the fallback VLAN.
+
+There are no ready commands for other brands yet. A model with 802.1X, MAC authentication and VLANs from RADIUS will work, choose
+the “Other” firmware when you add it. An unmanaged switch cannot control access, so replace it if you can.
+
 ## Computers
 
 Issue an enrollment package on the device page. The archive holds the certificate, scripts for Windows and Linux
-(NetworkManager) and instructions. Windows 10 1709, Windows Server 2019 or later is required. The scripts have not been tested
-on real computers yet, so start with one. Send the certificate password separately from the archive.
+(NetworkManager) and instructions. Windows 10 1709, Windows Server 2019 or later is required. The Linux script was tested with
+NetworkManager 1.46, the Windows script has not been tested on a real computer yet, so start with one.
+Send the certificate password separately from the archive.
 
 Every new package cancels the previous certificate at once. A certificate is valid for two years, and the overview warns 30 days
 before it expires.
+
+The computer also connects without 802.1X: at home, on a port without access control or in the fallback VLAN. On Linux this takes
+about 30 seconds, because NetworkManager first waits for the switch. To fix computers with an earlier Linux package, run
+`nmcli connection modify nac 802-1x.optional yes connection.auth-retries 1`.

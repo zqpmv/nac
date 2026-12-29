@@ -3,7 +3,7 @@
 [Внедрение](rollout.md) · [Работа](operations.md) · [English](../en/huawei-v200.md)
 
 Порядок первого включения на одном порту. Команды сверены с документацией Huawei для V200R022C00
-(S5731-S, S5731S-S и другие), на настоящем коммутаторе ещё не проверены.
+(S5731-S, S5731S-S и другие). На настоящем S5731S проверены вход и назначение VLAN, остальное из таблицы ниже ещё нет.
 
 ## До начала
 
@@ -48,8 +48,11 @@
    нет, проверьте адрес, ключ и UDP 1812.
 5. Вставьте команды для порта и подключите компьютер.
 
-Если порт раньше был access или trunk с назначенными VLAN, коммутатор может не принять `port link-type hybrid`. Верните порт к
-исходным настройкам или возьмите другой.
+Порт раньше был access с назначенным VLAN? Команда `undo port default vlan` снимает этот VLAN, иначе коммутатор остановится на
+вопросе `This command will delete VLANs on this port. Continue?[Y/N]`. На порту другого типа она выдаст ошибку, это не страшно.
+
+Вопрос всё равно появился? Значит, порт был trunk. Ответьте `N` и сначала выясните, что к нему подключено: обычно это другой
+коммутатор или точка доступа, а на таких портах проверку не включают.
 
 ## Что проверить
 
@@ -89,9 +92,13 @@ access-user arp-detect vlan 10 ip-address 192.168.10.1 mac-address 00e0-fc12-345
 ```
 interface GigabitEthernet0/0/10
  undo authentication-profile
+ undo port hybrid vlan all
+ port hybrid untagged vlan 1
+ port link-type access
+ port default vlan 10
 ```
 
-Затем верните прежний тип порта и VLAN из сохранённой настройки. Остальные команды на порты без `authentication-profile nac`
+Вместо 10 укажите прежний VLAN порта из сохранённой настройки. Остальные команды на порты без `authentication-profile nac`
 не влияют.
 
 ## Источники
@@ -99,4 +106,5 @@ interface GigabitEthernet0/0/10
 - [Настройка CoA и DM, V200R022C00](https://support.huawei.cn/enterprise/en/doc/EDOC1100277032/e93f1c34/configuring-the-radius-coa-or-dm-function)
 - [Резервный VLAN при недоступном RADIUS, V200R022C00](https://support.huawei.cn/enterprise/en/doc/EDOC1100277032/9a29af14/example-for-configuring-8021x-authentication-escape-used-when-both-the-active-and-standby-radius-servers-are-faulty)
 - [Команды RADIUS, V200R022C00](https://support.huawei.com/enterprise/zh/doc/EDOC1100276969/36562c7b)
+- [Смена типа порта, V200R022C00](https://support.huawei.cn/enterprise/en/doc/EDOC1100277028/360ced5b/how-do-i-change-the-link-type-of-an-interface)
 - [Ограничения NAC, V200R022C00](https://support.huawei.com/enterprise/zh/doc/EDOC1100277024/2e45b3b2)
